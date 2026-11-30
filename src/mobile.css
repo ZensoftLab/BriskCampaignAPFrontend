@@ -1,0 +1,23 @@
+.header-leading{display:flex;align-items:center;gap:10px}
+.mobile-menu-button{display:none;border:0;background:#f1f4f8;color:#334156;border-radius:8px;width:36px;height:36px;align-items:center;justify-content:center;cursor:pointer}
+.mobile-sidebar-overlay{display:none}
+
+@media (max-width:760px){
+  .mobile-menu-button{display:inline-flex}
+  header{padding:0 16px}
+  .header-actions{gap:9px}
+  .global-search,.header-actions>.icon-btn{display:none}
+  .user-button{border:0;padding-left:0}
+  .user-button>div:not(.avatar){display:none}
+  .sidebar{position:fixed;inset:0 auto 0 0;width:60px;max-width:60px;z-index:20;transform:translateX(-100%);transition:transform .22s ease;box-shadow:12px 0 30px #17203333;overflow:hidden}
+  .sidebar .brand{height:58px;padding:0;justify-content:center}
+  .sidebar .brand-logo,.sidebar .workspace-label,.sidebar .nav-item span,.sidebar .nav-item em,.sidebar .help-card{display:none}
+  .sidebar .collapse{display:none}
+  .sidebar .nav-item{width:60px;margin:3px 0;padding:9px 6px;justify-content:center;gap:0;border-radius:0}
+  .sidebar .nav-group{margin:0}
+  .sidebar.mobile-open{transform:translateX(0)}
+  .mobile-sidebar-overlay{display:block;position:fixed;inset:0;z-index:19;border:0;background:#10203366;cursor:pointer}
+  .content{padding:22px 16px}
+  .page-heading{gap:14px}
+  .page-heading h1{font-size:22px}
+}
