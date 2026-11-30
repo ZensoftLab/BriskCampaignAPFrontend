@@ -10,9 +10,9 @@ Create a new application in Coolify using this project directory and configure:
 - Dockerfile path: `./Dockerfile`
 - Port: `80`
 - Health check path: `/healthz`
-- Build argument: `VITE_API_URL=https://api.example.com`
+- Build argument: `VITE_API_URL=http://wx7emdgurfzvrpqvwez7fgbm.162.35.53.26.sslip.io`
 
-Use the public URL of the BINTLBE backend for `VITE_API_URL`. If the backend is reverse-proxied under the same public domain as the frontend, leave it empty so the browser uses relative `/api` requests.
+The Dockerfile includes the current public backend URL as a default, but set the same value explicitly as a Coolify build argument. `VITE_API_URL` must not be `http://localhost:3001` in production because browser requests to localhost target the visitor's computer.
 
 `VITE_API_URL` is a build-time value. Rebuild/redeploy the frontend after changing it.
 
@@ -21,7 +21,7 @@ Use the public URL of the BINTLBE backend for `VITE_API_URL`. If the backend is 
 Set the backend CORS origin to the exact frontend URL in `BINTLBE/.env`:
 
 ```env
-FRONTEND_URL=https://app.example.com
+FRONTEND_URL=http://xeqdlh43kljyyldq9gldopqu.162.35.53.26.sslip.io
 ```
 
 Also configure the backend database, JWT, WhatsApp, SMS, and other provider variables in the backend service environment. Do not put backend secrets in the frontend environment or Docker build arguments.

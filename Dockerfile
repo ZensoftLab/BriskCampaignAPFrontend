@@ -6,7 +6,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 
-ARG VITE_API_URL=
+# Public backend URL used when Coolify does not provide a build argument.
+# Override this value in Coolify when the backend domain changes.
+ARG VITE_API_URL=http://wx7emdgurfzvrpqvwez7fgbm.162.35.53.26.sslip.io
 ENV VITE_API_URL=${VITE_API_URL}
 
 COPY . .
