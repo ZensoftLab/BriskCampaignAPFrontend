@@ -16,9 +16,21 @@
 .bk-btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.bk-btn.primary:hover{background:#174ad0}
 .bk-btn.wa{background:var(--wa);border-color:var(--wa);color:#fff}
 .bk-btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.bk-btn.customer-refresh{background:#2563eb;border-color:#2563eb;color:#fff}.bk-btn.customer-refresh:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.bk-btn.customer-import{background:#0f766e;border-color:#0f766e;color:#fff}.bk-btn.customer-import:hover{background:#0d5f59;border-color:#0d5f59;color:#fff}
+.bk-address-cell{display:-webkit-box;max-width:220px;white-space:normal;line-height:1.35;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .bk-btn:disabled{opacity:.45;cursor:not-allowed}
 .bk-btn.icon{width:32px;height:32px;padding:0;justify-content:center;border-color:transparent;background:none;color:var(--sub)}
 .bk-btn.icon:hover{background:var(--paper);color:var(--ink)}
+.bk-btn.icon.action-edit{background:#1f5eff;border-color:#1f5eff;color:#fff}.bk-btn.icon.action-edit:hover{background:#174ad0;border-color:#174ad0;color:#fff}
+.bk-btn.icon.action-toggle{background:#f59e0b;border-color:#f59e0b;color:#fff}.bk-btn.icon.action-toggle:hover{background:#d97706;border-color:#d97706;color:#fff}
+.bk-btn.icon.action-delete{background:#dc2626;border-color:#dc2626;color:#fff}.bk-btn.icon.action-delete:hover{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.bk td:last-child .bk-btn + .bk-btn{margin-left:6px}
+.bk-confirm-scrim{position:fixed;inset:0;background:rgba(15,30,61,.42);z-index:60;display:grid;place-items:center;padding:20px}
+.bk-confirm{width:min(420px,100%);background:var(--card);border-radius:12px;padding:22px;box-shadow:0 20px 60px rgba(15,30,61,.25)}
+.bk-confirm-head{display:flex;justify-content:space-between;align-items:flex-start}.bk-confirm-icon{width:40px;height:40px;border-radius:10px;display:grid;place-items:center}.bk-confirm-icon.delete{background:#fbe6e3;color:#dc2626}.bk-confirm-icon.toggle{background:#fdf0dc;color:#b45309}
+.bk-confirm h2{margin:16px 0 6px;font-size:18px;color:var(--ink)}.bk-confirm p{margin:0;color:var(--sub);font-size:13px;line-height:1.55}.bk-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}.bk-confirm-actions .bk-btn.primary,.bk-confirm-actions .bk-btn.danger{color:#fff}
+.bk-import-scrim{position:fixed;inset:0;background:rgba(15,30,61,.42);z-index:70;display:grid;place-items:center;padding:20px}.bk-import-modal{width:min(390px,100%);background:var(--card);border-radius:12px;padding:28px;text-align:center;box-shadow:0 20px 60px rgba(15,30,61,.25)}.bk-import-modal h2{margin:14px 0 6px;font-size:18px;color:var(--ink)}.bk-import-modal p{margin:0;color:var(--sub);font-size:13px;line-height:1.55}.bk-import-spinner{display:grid;place-items:center;width:46px;height:46px;margin:0 auto;border-radius:50%;background:var(--blue-soft);color:var(--blue)}.bk-import-spinner svg{animation:bk-spin .9s linear infinite}@keyframes bk-spin{to{transform:rotate(360deg)}}
 .bk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px;overflow-x:auto}
 .bk-tab{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;color:var(--sub);font-weight:500;white-space:nowrap}
 .bk-tab.on{color:var(--blue);border-color:var(--blue)}.bk-tab small{margin-left:6px;background:var(--paper);border-radius:99px;padding:1px 7px}
@@ -48,6 +60,7 @@
 @keyframes bk-in{from{transform:translateX(24px);opacity:0}}@media(prefers-reduced-motion:reduce){.bk-drawer{animation:none}}
 .bk-dh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}
 .bk-dh h2{margin:0;font-size:18px}.bk-db{flex:1;overflow:auto;padding:20px}
+.bk-drawer .bk-dh .bk-btn.icon{background:#dc2626;border-color:#dc2626;color:#fff}.bk-drawer .bk-dh .bk-btn.icon:hover{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .bk-df{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line);background:#fbfbfd}
 .bk-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.bk-grid .full{grid-column:1/-1}
 .bk-f{display:flex;flex-direction:column;gap:4px;font-weight:500;font-size:13px}

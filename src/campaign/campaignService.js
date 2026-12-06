@@ -41,7 +41,24 @@ const ageInYears = customer => {
   const start = customer.connectionStartDate;
   return start ? (Date.now() - new Date(start).getTime()) / (365.25 * 24 * 60 * 60 * 1000) : 0;
 };
-const usedMonths = customer => Number(customer.usedMonths ?? customer['Used Months'] ?? 0) || 0;
+const customerDate = value => {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return new Date(Date.UTC(1899, 11, 30) + value * 86400000);
+  const text = String(value).trim();
+  const dayFirst = text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (dayFirst) return new Date(Number(dayFirst[3]), Number(dayFirst[2]) - 1, Number(dayFirst[1]));
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+export const calculatedUsedMonths = customer => {
+  const date = customerDate(customer.created ?? customer.Created ?? customer.connectionStartDate);
+  if (!date) return Number(customer.usedMonths ?? customer['Used Months'] ?? 0) || 0;
+  const today = new Date();
+  let months = (today.getFullYear() - date.getFullYear()) * 12 + today.getMonth() - date.getMonth();
+  if (today.getDate() < date.getDate()) months -= 1;
+  return Math.max(0, months);
+};
+const usedMonths = customer => calculatedUsedMonths(customer);
 
 export function audienceFor(customers, audience, { birthdayMonth = new Date().getMonth() } = {}) {
   const value = String(audience || '');
@@ -60,7 +77,7 @@ export function audienceFor(customers, audience, { birthdayMonth = new Date().ge
     }
     if (value.startsWith('Used Month: ')) return usedMonths(customer) === Number(value.match(/\d+/)?.[0] || 0);
     if (value.startsWith('Used Year: ')) return Math.floor(usedMonths(customer) / 12) === Number(value.match(/\d+/)?.[0] || 0);
-    if (value.startsWith('Area: ')) return String(area || '').trim().toLowerCase() === value.slice(7).trim().toLowerCase();
+    if (value.startsWith('Area: ') || value.startsWith('Zone: ')) return String(area || '').trim().toLowerCase() === value.slice(value.indexOf(':') + 1).trim().toLowerCase();
     if (value.startsWith('Package: ')) return String(customer.package ?? customer.Package ?? '') === value.slice(9);
     if (value.startsWith('MBPS: ')) return numericPackage(customer) === Number(value.match(/\d+/)?.[0] || 0);
     if (value.startsWith('Status: ')) return status === value.slice(8);

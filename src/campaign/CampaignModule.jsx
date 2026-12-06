@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as Icon from 'lucide-react';
-import { audienceFor, loadCampaigns, loadCustomerFilters, createCampaign, updateCampaign, deleteCampaign } from './campaignService';
+import { audienceFor, calculatedUsedMonths, loadCampaigns, loadCustomerFilters, createCampaign, updateCampaign, deleteCampaign } from './campaignService';
 import { loadCustomers } from '../customer/customerService';
 import { sendWhatsAppMessage } from '../settings/whatsappService';
 import { sendSmsBulk } from '../settings/smsService';
@@ -20,18 +20,18 @@ const linkClickCount = campaign => Number(campaign.clicked ?? campaign.clicks ??
 const campaignIdFromCampaign = campaign => campaign.campaignId || campaign.id || '';
 const initials = n => String(n || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const localDurationFilters = customers => {
-  const maxMonths = Math.max(0, ...customers.map(c => Number(c.usedMonths ?? c['Used Months'] ?? 0) || 0));
+  const maxMonths = Math.max(0, ...customers.map(calculatedUsedMonths));
   return {
     usedMonths: Array.from({ length: Math.min(6, maxMonths) }, (_, i) => `${i + 1} Month`),
     usedYears: Array.from({ length: Math.min(10, Math.floor(maxMonths / 12)) }, (_, i) => `${i + 1} Year`)
   };
 };
-const pillClass = s => ({ Draft: 'cm-o', Sending: 'cm-b', Scheduled: 'cm-b', Failed: 'cm-r' }[s] || '');
+const pillClass = s => ({ Draft: 'cm-status-draft', Scheduled: 'cm-status-scheduled', Sending: 'cm-status-sending', Completed: 'cm-status-completed', Failed: 'cm-status-failed' }[s] || 'cm-status-completed');
 const Pill = ({ s }) => <span className={`cm-pl ${pillClass(s)}`}>{s}</span>;
 const CustomerAvatar = ({ customer }) => customer.profilePhoto && !String(customer.profilePhoto).includes('pravatar.cc') ? <img className="cm-av" src={customer.profilePhoto} alt="" /> : <span className="cm-av">{initials(customer.name)}</span>;
 
 function RecipientTable({ customers = [], showUsedMonths = false }) {
-  return <div className="cm-table cm-recipient-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span></div>{customers.map(customer => <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={customer.customerId}><span><input type="checkbox" checked readOnly aria-label={`Selected ${customer.name}`} /></span><span className="cm-customer-cell"><CustomerAvatar customer={customer} /><b>{customer.name || '—'}</b></span><span>{customer.customerId || '—'}</span><span>{customer.package || customer.Package || '—'}</span>{showUsedMonths && <span>{customer.usedMonths ?? customer['Used Months'] ?? '—'}</span>}<span>{customer.phone || customer.Mobile || '—'}</span><span>{customer.area || customer.Area || '—'}</span></div>)}</div>;
+  return <div className="cm-table cm-recipient-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span></div>{customers.map(customer => <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={customer.customerId}><span><input type="checkbox" checked readOnly aria-label={`Selected ${customer.name}`} /></span><span className="cm-customer-cell"><CustomerAvatar customer={customer} /><b>{customer.name || '—'}</b></span><span>{customer.customerId || '—'}</span><span>{customer.package || customer.Package || '—'}</span>{showUsedMonths && <span>{calculatedUsedMonths(customer)}</span>}<span>{customer.phone || customer.Mobile || '—'}</span><span>{customer.area || customer.Area || '—'}</span></div>)}</div>;
 }
 
 function Modal({ label, small, onDismiss, children }) {
@@ -40,7 +40,7 @@ function Modal({ label, small, onDismiss, children }) {
 }
 
 export default function CampaignModule({ customers = [], notify, initialIds, clearInitial }) {
-  const [campaigns, setCampaigns] = useState([]), [editor, setEditor] = useState(null), [details, setDetails] = useState(null);
+  const [campaigns, setCampaigns] = useState([]), [editor, setEditor] = useState(null), [details, setDetails] = useState(null), [deleteConfirm, setDeleteConfirm] = useState(null);
   const [filterOptions, setFilterOptions] = useState({ areas: [], packages: [], statuses: [], usedMonths: [], usedYears: [] });
   const [tab, setTab] = useState('All'), [loading, setLoading] = useState(true), [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
@@ -66,15 +66,16 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
     load().catch(e => notify(e.message)).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [refreshTick]);
-  useEffect(() => { const local = localDurationFilters(customers); loadCustomerFilters().then(result => setFilterOptions({ areas: result.areas || [], packages: result.packages || [], statuses: result.statuses || [], usedMonths: result.usedMonths?.length ? result.usedMonths : local.usedMonths, usedYears: result.usedYears?.length ? result.usedYears : local.usedYears })).catch(() => setFilterOptions({ areas: [...new Set(customers.map(c => c.area).filter(Boolean))], packages: [...new Set(customers.map(c => c.package).filter(Boolean))], statuses: [...new Set(customers.map(c => c.status).filter(Boolean))], ...local })); }, [customers]);
+  useEffect(() => { const local = localDurationFilters(customers); loadCustomerFilters().then(result => setFilterOptions({ areas: result.areas || [], packages: result.packages || [], statuses: result.statuses || [], usedMonths: [...new Set([...(result.usedMonths || []), ...local.usedMonths])], usedYears: [...new Set([...(result.usedYears || []), ...local.usedYears])] })).catch(() => setFilterOptions({ areas: [...new Set(customers.map(c => c.area).filter(Boolean))], packages: [...new Set(customers.map(c => c.package).filter(Boolean))], statuses: [...new Set(customers.map(c => c.status).filter(Boolean))], ...local })); }, [customers]);
   useEffect(() => { if (initialIds?.length) setEditor({ targetCustomerIds: initialIds, audience: 'Custom segment', isPreset: true }); }, [initialIds]);
   const closeEditor = () => { setEditor(null); clearInitial?.(); };
 
   const saveCampaign = async campaign => { try { const exists = campaigns.some(i => i.id === campaign.id); const saved = exists ? await updateCampaign(campaign) : await createCampaign(campaign); setCampaigns(exists ? campaigns.map(i => i.id === saved.id ? saved : i) : [saved, ...campaigns]); closeEditor(); notify('Draft saved'); } catch (e) { notify(e.message); } };
-  const removeCampaign = async campaign => { if (!window.confirm(`Delete ${campaign.name}? This cannot be undone.`)) return; try { await deleteCampaign(campaign); setCampaigns(campaigns.filter(i => i.id !== campaign.id)); setDetails(null); notify('Campaign deleted'); } catch (e) { notify(e.message); } };
-  const send = async campaign => {
-    const ids = campaign.targetCustomerIds || audienceFor(customers, campaign.audience, {}).map(i => i.customerId);
-    let list = customers.filter(i => ids.includes(i.customerId));
+  const removeCampaign = async campaign => { try { await deleteCampaign(campaign); setCampaigns(campaigns.filter(i => i.id !== campaign.id)); setDetails(null); setDeleteConfirm(null); notify('Campaign deleted'); } catch (e) { notify(e.message); } };
+  const send = async (campaign, sendOnlyIds = null) => {
+    const additionalSend = Array.isArray(sendOnlyIds) && sendOnlyIds.length > 0;
+    const ids = (additionalSend ? sendOnlyIds : (campaign.targetCustomerIds || audienceFor(customers, campaign.audience, {}).map(i => i.customerId))).map(String);
+    let list = customers.filter(i => ids.includes(String(i.customerId)));
     if (list.length < ids.length) {
       try {
         const first = await loadCustomers({ page: 1, pageSize: 200 });
@@ -84,7 +85,7 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
           const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize: 200 })));
           allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || []));
         }
-        list = allCustomers.filter(customer => ids.includes(customer.customerId));
+        list = allCustomers.filter(customer => ids.includes(String(customer.customerId)));
       } catch (error) {
         return notify(error.message || 'The selected customers could not be loaded.');
       }
@@ -117,7 +118,20 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
     }
     const successful = whatsappSent + smsSent;
     const attempted = list.length * channels.length;
-    try { const result = await updateCampaign({ ...saved, status: successful ? 'Completed' : 'Failed', whatsappSent, smsSent, delivered: successful, failed: attempted - successful }); setCampaigns(stored.map(i => i.id === result.id ? result : i)); } catch (e) { notify(e.message); return; }
+    const previous = campaigns.find(item => item.id === campaign.id) || campaign;
+    const existingIds = (previous.targetCustomerIds || []).map(String);
+    const mergedIds = [...new Set(additionalSend ? [...existingIds, ...ids] : ids)];
+    const nextCampaign = {
+      ...saved,
+      targetCustomerIds: mergedIds,
+      recipients: Math.max(Number(previous.recipients) || 0, mergedIds.length),
+      status: successful ? 'Completed' : 'Failed',
+      whatsappSent: (Number(previous.whatsappSent) || 0) + whatsappSent,
+      smsSent: (Number(previous.smsSent) || 0) + smsSent,
+      delivered: (Number(previous.delivered) || 0) + successful,
+      failed: (Number(previous.failed) || 0) + attempted - successful
+    };
+    try { const result = await updateCampaign(nextCampaign); setCampaigns(stored.map(i => i.id === result.id ? result : i)); } catch (e) { return notify(e.message); }
     notify(`${whatsappSent} WhatsApp and ${smsSent} SMS messages sent${firstError ? `. First error: ${firstError}` : ''}`);
   };
 
@@ -126,7 +140,8 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
 
   return <div className="cm">
     {editor && <CampaignForm customers={customers} filterOptions={filterOptions} campaign={editor.isPreset || editor.isNew ? null : editor} preset={editor.isPreset ? editor : null} close={closeEditor} save={saveCampaign} start={send} />}
-    {details && <CampaignDetails campaign={details} close={() => setDetails(null)} edit={() => { setEditor(details); setDetails(null); }} send={() => send(details)} remove={() => removeCampaign(details)} />}
+    {details && <CampaignDetails campaign={details} close={() => setDetails(null)} edit={() => { setEditor(details); setDetails(null); }} send={() => send(details)} remove={() => setDeleteConfirm(details)} />}
+    {deleteConfirm && <CampaignDeleteConfirm campaign={deleteConfirm} cancel={() => setDeleteConfirm(null)} confirm={() => removeCampaign(deleteConfirm)} />}
     <div className="cm-h"><div><h1>Campaigns</h1><p>Send offers, gifts and greetings to the right customers on WhatsApp.</p></div><div className="cm-header-actions"><button className="cm-bt" onClick={() => setRefreshTick(current => current + 1)} disabled={loading}><Icon.RefreshCw size={15} className={loading ? 'cm-spin' : ''} /> Refresh</button><button className="cm-bt cm-p" onClick={() => setEditor({ isNew: true })}>+ New campaign</button></div></div>
     <div className="cm-g4">
       <div className="cm-c cm-stat"><span className="cm-card-icon cm-blue"><Icon.Megaphone size={19} /></span><div><span>Campaigns</span><b>{campaigns.length}</b></div></div>
@@ -134,11 +149,11 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
       <div className="cm-c cm-stat"><span className="cm-card-icon cm-purple"><Icon.MousePointerClick size={19} /></span><div><span>Links clicked</span><b>{num(t.click)}</b></div></div>
       <div className="cm-c cm-stat"><span className="cm-card-icon cm-orange"><Icon.FileCheck2 size={19} /></span><div><span>Forms submitted</span><b>{num(t.forms)}</b></div></div></div>
     <div className="cm-t" role="tablist">{STATUSES.map(s => <button key={s} role="tab" aria-selected={tab === s} className={`cm-tab ${tab === s ? 'cm-on' : ''}`} onClick={() => setTab(s)}>{s}</button>)}</div>
-    {loading ? <div className="cm-c cm-empty">Loading campaigns…</div> : shown.length ? <div className="cm-cards">{shown.map(c => <div className="cm-c cm-card" key={c.id}>
+    {loading ? <div className="cm-c cm-empty">Loading campaigns…</div> : shown.length ? <div className="cm-cards">{shown.map(c => <div className={`cm-c cm-card cm-card-${String(c.status || 'Draft').toLowerCase()}`} key={c.id}>
       <div className="cm-top"><div><b>{c.name}</b><span className="cm-sub">{c.type} · {c.created}</span></div><Pill s={c.status} /></div>
       <div className="cm-sub">{c.audience} · {num(c.recipients)} customers</div>
       <div className="cm-funnel"><div><b>{num((Number(c.whatsappSent) || 0) + (Number(c.smsSent) || 0))}</b><span>Sent</span></div><div><b>{num(c.delivered)}</b><span>Delivered</span></div><div><b>{num(linkClickCount(c))}</b><span>Clicked</span></div><div><b>{num(formSubmittedCount(c))}</b><span>Forms submitted</span></div></div>
-      <button className="cm-bt" onClick={() => setDetails(c)}>View results</button></div>)}</div>
+      <button className={`cm-bt cm-view-results ${pillClass(c.status)}`} onClick={() => setDetails(c)}>View results</button></div>)}</div>
       : <div className="cm-c cm-empty"><b>{campaigns.length ? 'No campaigns match' : 'Send your first offer'}</b>{campaigns.length ? 'Try another status.' : 'Pick a group of customers, write a message and send it on WhatsApp.'}</div>}
   </div>;
 }
@@ -148,24 +163,85 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
   const [campaignId] = useState(() => campaign?.campaignId || campaign?.id || `CMP-${Date.now().toString().slice(-8)}`);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({ name: base.name || '', type: base.type || '', audience: base.audience || '', channels: base.channels || ['WhatsApp'], message: base.message || '' });
-  const [ids, setIds] = useState(base.targetCustomerIds || []), [search, setSearch] = useState(''), [remoteCustomers, setRemoteCustomers] = useState([]), [searching, setSearching] = useState(false), [pickedCustomers, setPickedCustomers] = useState([]), [checkedIds, setCheckedIds] = useState([]), [segmentMenu, setSegmentMenu] = useState(null), [segmentLoading, setSegmentLoading] = useState(false), [recipientsOpen, setRecipientsOpen] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const initialRecipientIds = base.targetCustomerIds || [];
+  const [ids, setIds] = useState(initialRecipientIds), [segmentIds, setSegmentIds] = useState(initialRecipientIds), [search, setSearch] = useState(''), [remoteCustomers, setRemoteCustomers] = useState([]), [searching, setSearching] = useState(false), [pickedCustomers, setPickedCustomers] = useState([]), [checkedIds, setCheckedIds] = useState(initialRecipientIds), [segmentMenu, setSegmentMenu] = useState(null), [segmentLoading, setSegmentLoading] = useState(false), [recipientsOpen, setRecipientsOpen] = useState(false), [addedRecipientsOpen, setAddedRecipientsOpen] = useState(false), [recipientPage, setRecipientPage] = useState(1), [segmentPage, setSegmentPage] = useState(1);
   const [image, setImage] = useState(base.imageData ? { data: base.imageData, name: 'Saved attachment' } : null), [rewardCampaigns, setRewardCampaigns] = useState([]), [rewardMenu, setRewardMenu] = useState(false), [rewardSearch, setRewardSearch] = useState('');
+  const [addRecipientsOpen, setAddRecipientsOpen] = useState(false), [additionalRecipients, setAdditionalRecipients] = useState([]), [addRecipientSearch, setAddRecipientSearch] = useState(''), [addRecipientCustomers, setAddRecipientCustomers] = useState([]), [addRecipientLoading, setAddRecipientLoading] = useState(false);
   useEffect(() => { loadRewards().then(setRewardCampaigns).catch(() => setRewardCampaigns([])); }, []);
+  useEffect(() => {
+    if (!addRecipientsOpen) return undefined;
+    const term = addRecipientSearch.trim();
+    if (term.length < 2) { setAddRecipientCustomers([]); return undefined; }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setAddRecipientLoading(true);
+      try {
+        const pageSize = 200;
+        const first = await loadCustomers({ page: 1, pageSize, search: term });
+        let allCustomers = first.customers || [];
+        const pages = Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, index) => index + 2);
+        for (let index = 0; index < pages.length; index += 10) {
+          const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize, search: term })));
+          allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || []));
+        }
+        if (active) setAddRecipientCustomers(allCustomers.filter((customer, index, list) => list.findIndex(item => item.customerId === customer.customerId) === index));
+      } catch { if (active) setAddRecipientCustomers([]); }
+      finally { if (active) setAddRecipientLoading(false); }
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [addRecipientsOpen, addRecipientSearch]);
+  useEffect(() => {
+    if (!campaign || !initialRecipientIds.length) return undefined;
+    let active = true;
+    const loadSavedRecipients = async () => {
+      setSegmentLoading(true);
+      try {
+        const pageSize = 200;
+        const first = await loadCustomers({ page: 1, pageSize });
+        let allCustomers = first.customers || [];
+        const pages = Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, index) => index + 2);
+        for (let index = 0; index < pages.length; index += 10) {
+          const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize })));
+          allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || []));
+        }
+        if (active) setPickedCustomers(allCustomers.filter(customer => initialRecipientIds.includes(customer.customerId)));
+      } catch {
+        if (active) setPickedCustomers(customers.filter(customer => initialRecipientIds.includes(customer.customerId)));
+      } finally {
+        if (active) setSegmentLoading(false);
+      }
+    };
+    loadSavedRecipients();
+    return () => { active = false; };
+  }, [campaign?.id]);
   const categories = useMemo(() => [...BASE_CATEGORIES, ...(filterOptions.statuses || []).map(status => `Status: ${status}`)], [filterOptions]);
   const mbpsOptions = useMemo(() => MBPS_OPTIONS, []);
   const visibleRewards = useMemo(() => { const term = rewardSearch.trim().toLowerCase(); return rewardCampaigns.filter(reward => !term || `${reward.name || ''} ${reward.rewardId || ''}`.toLowerCase().includes(term)); }, [rewardCampaigns, rewardSearch]);
   const set = e => setForm({ ...form, [e.target.name]: e.target.value });
-  const pickAudience = async a => { setForm({ ...form, audience: a }); setSegmentMenu(null); setIds([]); setPickedCustomers([]); setCheckedIds([]); if (a === 'Custom segment') { const matching = audienceFor(customers, a, {}); setIds(matching.map(customer => customer.customerId)); setPickedCustomers(matching); setCheckedIds(matching.map(customer => customer.customerId)); return; } setSegmentLoading(true); try { const pageSize = 200; const first = await loadCustomers({ page: 1, pageSize, ...(a.startsWith('Area: ') ? { area: a.slice(6) } : {}) }); let allCustomers = first.customers || []; const pages = Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, index) => index + 2); for (let index = 0; index < pages.length; index += 10) { const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize, ...(a.startsWith('Area: ') ? { area: a.slice(6) } : {}) }))); allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || [])); } const matching = a.startsWith('Area: ') ? allCustomers : audienceFor(allCustomers, a, {}); setIds(matching.map(customer => customer.customerId)); setPickedCustomers(matching); setCheckedIds(matching.map(customer => customer.customerId)); } catch (error) { const matching = audienceFor(customers, a, {}); setIds(matching.map(customer => customer.customerId)); setPickedCustomers(matching); setCheckedIds(matching.map(customer => customer.customerId)); } finally { setSegmentLoading(false); } };
+  const clearAudience = () => { setForm(current => ({ ...current, audience: '' })); setIds([]); setSegmentIds([]); setPickedCustomers([]); setCheckedIds([]); setSegmentMenu(null); setSegmentPage(1); };
+  const pickAudience = async a => { setForm({ ...form, audience: a }); setSegmentMenu(null); setIds([]); setSegmentIds([]); setPickedCustomers([]); setCheckedIds([]); setSegmentPage(1); setSegmentLoading(true); try { const pageSize = 200; const isCustom = a === 'Custom segment'; const isZone = a.startsWith('Zone: ') || a.startsWith('Area: '); const first = await loadCustomers({ page: 1, pageSize, ...(isZone ? { area: a.slice(6) } : {}) }); let allCustomers = first.customers || []; const pages = Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, index) => index + 2); for (let index = 0; index < pages.length; index += 10) { const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize, ...(isZone ? { area: a.slice(6) } : {}) }))); allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || [])); } const matching = isCustom || isZone ? allCustomers : audienceFor(allCustomers, a, {}); const matchingIds = matching.map(customer => customer.customerId); setIds(matchingIds); setSegmentIds(matchingIds); setPickedCustomers(matching); setCheckedIds(matchingIds); } catch (error) { const matching = a === 'Custom segment' ? customers : audienceFor(customers, a, {}); const matchingIds = matching.map(customer => customer.customerId); setIds(matchingIds); setSegmentIds(matchingIds); setPickedCustomers(matching); setCheckedIds(matchingIds); } finally { setSegmentLoading(false); } };
   const recipientIds = checkedIds.length !== ids.length ? checkedIds : ids;
   const candidateCustomers = [...customers, ...remoteCustomers, ...pickedCustomers].filter((customer, index, list) => list.findIndex(item => item.customerId === customer.customerId) === index);
+  const audienceCustomers = candidateCustomers.filter(customer => segmentIds.includes(customer.customerId));
+  const searchText = search.trim().toLowerCase();
+  const tableAudienceCustomers = searchText ? audienceCustomers.filter(customer => `${customer.name || ''} ${customer.customerId || ''} ${customer.phone || customer.Mobile || ''} ${customer.whatsapp || customer.WhatsApp || ''} ${customer.area || customer.Area || ''} ${customer.package || customer.Package || ''}`.toLowerCase().includes(searchText)) : audienceCustomers;
+  const maxAudienceCustomers = tableAudienceCustomers;
+  const segmentPageSize = 100;
+  const segmentPageCount = searchText ? 1 : Math.max(1, Math.ceil(maxAudienceCustomers.length / segmentPageSize));
+  const visibleAudienceCustomers = searchText ? maxAudienceCustomers : maxAudienceCustomers.slice((segmentPage - 1) * segmentPageSize, segmentPage * segmentPageSize);
+  const selectableAudienceCustomers = searchText ? tableAudienceCustomers : audienceCustomers;
   const selected = [...customers, ...remoteCustomers, ...pickedCustomers].filter((customer, index, list) => recipientIds.includes(customer.customerId) && list.findIndex(item => item.customerId === customer.customerId) === index);
+  const recipientPageSize = 100;
+  const recipientPageCount = Math.max(1, Math.ceil(selected.length / recipientPageSize));
+  const visibleSelected = selected.slice((recipientPage - 1) * recipientPageSize, recipientPage * recipientPageSize);
   useEffect(() => {
     const term = search.trim();
     if (term.length < 2) { setRemoteCustomers([]); return undefined; }
     let active = true;
     const timer = window.setTimeout(async () => {
       setSearching(true);
-      try { const result = await loadCustomers({ page: 1, pageSize: 50, search: term }); if (active) setRemoteCustomers(result.customers); }
+      try { const pageSize = 200; const first = await loadCustomers({ page: 1, pageSize, search: term }); let allCustomers = first.customers || []; const pages = Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, index) => index + 2); for (let index = 0; index < pages.length; index += 10) { const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize, search: term }))); allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || [])); } if (active) setRemoteCustomers(allCustomers); }
       catch { if (active) setRemoteCustomers([]); }
       finally { if (active) setSearching(false); }
     }, 250);
@@ -175,7 +251,8 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
     if (!search.trim() && form.audience !== 'Custom segment') return [];
     const merged = [...customers, ...remoteCustomers].filter((customer, index, list) => list.findIndex(item => item.customerId === customer.customerId) === index);
     const term = search.toLowerCase();
-    return merged.filter(c => (!term || `${c.name || ''} ${c.customerId || ''} ${c.phone || c.Mobile || ''} ${c.whatsapp || c.WhatsApp || ''} ${c.area || c.Area || ''} ${c.package || c.Package || ''}`.toLowerCase().includes(term))).slice(0, form.audience === 'Custom segment' && !term ? 50 : 6);
+    const matching = merged.filter(c => (!term || `${c.name || ''} ${c.customerId || ''} ${c.phone || c.Mobile || ''} ${c.whatsapp || c.WhatsApp || ''} ${c.area || c.Area || ''} ${c.package || c.Package || ''}`.toLowerCase().includes(term)));
+    return term ? matching : matching.slice(0, form.audience === 'Custom segment' ? 50 : 6);
   }, [customers, remoteCustomers, ids, search, form.audience]);
   const toggle = (id, customer = null) => {
     const selectionMode = checkedIds.length !== ids.length;
@@ -184,7 +261,7 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
     setPickedCustomers(current => selectedNow ? current.filter(item => item.customerId !== id) : customer && !current.some(item => item.customerId === id) ? [...current, customer] : current);
     setCheckedIds(current => selectedNow ? current.filter(item => item !== id) : [...new Set([...current, id])]);
   };
-  const allSelected = candidateCustomers.length > 0 && candidateCustomers.every(customer => recipientIds.includes(customer.customerId));
+  const allSelected = audienceCustomers.length > 0 && audienceCustomers.every(customer => recipientIds.includes(customer.customerId));
   const removeChecked = () => {
     const removedIds = new Set(checkedIds);
     setIds(current => current.filter(id => !removedIds.has(id)));
@@ -198,29 +275,34 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
   const ready = [!!(form.name && form.type && form.audience && recipientIds.length), !!(form.channels.length && form.message.trim()), true];
   const firstName = selected[0]?.name?.split(' ')[0] || 'Rahim';
   const preview = <div className="cm-phone"><small>Brisk Internet · Campaign preview</small><div className="cm-bubble">{image && <img src={image.data} alt="Attachment" />}{plainText(form.message).replace(NAME_TOKEN, firstName) || 'Your message appears here as you type.'}</div></div>;
+  const requestClose = () => setCloseConfirmOpen(true);
+  const resetAndClose = () => { setForm({ name: '', type: '', audience: '', channels: ['WhatsApp'], message: '' }); setIds([]); setSearch(''); setPickedCustomers([]); setCheckedIds([]); setImage(null); setSegmentMenu(null); setRewardMenu(false); setRecipientsOpen(false); setCloseConfirmOpen(false); close(); };
+  const additionalRecipientIds = additionalRecipients.map(customer => customer.customerId);
+  const toggleAdditionalRecipient = customer => setAdditionalRecipients(current => current.some(item => item.customerId === customer.customerId) ? current.filter(item => item.customerId !== customer.customerId) : [...current, customer]);
+  const sendCampaign = () => start(build('Sending'), additionalRecipientIds);
 
   return <Modal label={campaign ? 'Edit Campaign' : 'New Campaign'}><form style={{ display: 'contents' }} onSubmit={e => { e.preventDefault(); save(build('Draft')); }}>
-    <div className="cm-mh"><b>{campaign ? 'Edit Campaign' : 'New Campaign'}</b><button type="button" className="cm-bt cm-x" aria-label="Close" onClick={close}>✕</button></div>
+    <div className="cm-mh"><b>{campaign ? 'Edit Campaign' : 'New Campaign'}</b><button type="button" className="cm-bt cm-x" aria-label="Close" onClick={requestClose}>✕</button></div>
     <div className="cm-steps">{STEPS.map((s, i) => <button type="button" key={s} aria-current={step === i ? 'step' : undefined} className={`cm-step ${step === i ? 'cm-on' : i < step ? 'cm-done' : ''}`} onClick={() => i < step && setStep(i)}>{i < step ? '✓ ' : `${i + 1}. `}{s}</button>)}</div>
     <div className="cm-mb">
       {step === 0 && <>
-        <label className="cm-lab">Campaign name<input className="cm-in" name="name" value={form.name} onChange={set} placeholder="e.g. Eid package upgrade" /></label>
-        <div className="cm-h3">What kind of campaign?</div><div className="cm-chips">{TYPES.map(x => <button type="button" key={x} className={`cm-bt cm-chip ${form.type === x ? 'cm-sel' : ''}`} onClick={() => setForm({ ...form, type: x })}>{x}</button>)}</div>
-        <div className="cm-h3">Who should receive it?</div><div className="cm-chips">{categories.map(a => <button type="button" key={a} className={`cm-bt cm-chip ${form.audience === a ? 'cm-sel' : ''}`} onClick={() => pickAudience(a)}>{a}</button>)}{['Area', 'Package', 'MBPS', 'Used Month', 'Used Year'].map(type => { const selectedValue = form.audience.startsWith(`${type}:`) ? `: ${form.audience.slice(type.length + 2)}` : ''; return <button type="button" key={type} className={`cm-bt cm-chip ${form.audience.startsWith(`${type}:`) ? 'cm-sel' : ''}`} onClick={() => setSegmentMenu(segmentMenu === type ? null : type)}>{type}{selectedValue}</button>; })}</div>
-        {segmentMenu && <div className="cm-segment-menu"><span>Select {segmentMenu.toLowerCase()}</span><div className="cm-chips">{(segmentMenu === 'Area' ? filterOptions.areas : segmentMenu === 'Package' ? filterOptions.packages : segmentMenu === 'MBPS' ? mbpsOptions : segmentMenu === 'Used Month' ? filterOptions.usedMonths || [] : filterOptions.usedYears || []).map(value => { const audience = `${segmentMenu}: ${value}`; return <button type="button" key={value} className={`cm-bt cm-chip ${form.audience === audience ? 'cm-sel' : ''}`} onClick={() => pickAudience(audience)}>{value}</button>; })}</div>{!(segmentMenu === 'Area' ? filterOptions.areas : segmentMenu === 'Package' ? filterOptions.packages : segmentMenu === 'MBPS' ? mbpsOptions : segmentMenu === 'Used Month' ? filterOptions.usedMonths || [] : filterOptions.usedYears || []).length && <small>No {segmentMenu.toLowerCase()} data available.</small>}</div>}
+        <label className="cm-lab cm-campaign-name-row">Campaign name<input className="cm-in" name="name" value={form.name} onChange={set} placeholder="e.g. Eid package upgrade" />{campaign && <button type="button" className="cm-bt cm-add-recipients" onClick={() => { setAddRecipientSearch(''); setAddRecipientsOpen(true); }}>+ Add Recipients{additionalRecipients.length ? ` (${additionalRecipients.length})` : ''}</button>}</label>
+        <div className="cm-audience-grid"><section className="cm-choice-section"><div className="cm-h3">What kind of campaign?</div><div className="cm-chips cm-single-row">{TYPES.map(x => <button type="button" key={x} className={`cm-bt cm-chip ${form.type === x ? 'cm-sel' : ''}`} onClick={() => setForm({ ...form, type: form.type === x ? '' : x })}>{x}</button>)}</div></section><section className="cm-choice-section"><div className="cm-h3">Who should receive it?</div><div className="cm-chips cm-single-row">{categories.map(a => <button type="button" key={a} className={`cm-bt cm-chip ${form.audience === a ? 'cm-sel' : ''}`} onClick={() => form.audience === a ? clearAudience() : pickAudience(a)}>{a}</button>)}{['Zone', 'Package', 'MBPS', 'Used Month', 'Used Year'].map(type => { const selectedValue = form.audience.startsWith(`${type}:`) ? `: ${form.audience.slice(type.length + 2)}` : ''; const selected = form.audience.startsWith(`${type}:`); return <button type="button" key={type} className={`cm-bt cm-chip ${selected ? 'cm-sel' : ''}`} onClick={() => selected ? clearAudience() : setSegmentMenu(segmentMenu === type ? null : type)}>{type}{selectedValue}</button>; })}</div>
+        {segmentMenu && <div className="cm-segment-menu"><span>Select {segmentMenu.toLowerCase()}</span><div className="cm-chips cm-single-row">{(segmentMenu === 'Zone' ? filterOptions.areas : segmentMenu === 'Package' ? filterOptions.packages : segmentMenu === 'MBPS' ? mbpsOptions : segmentMenu === 'Used Month' ? filterOptions.usedMonths || [] : filterOptions.usedYears || []).map(value => { const audience = `${segmentMenu}: ${value}`; return <button type="button" key={value} className={`cm-bt cm-chip ${form.audience === audience ? 'cm-sel' : ''}`} onClick={() => pickAudience(audience)}>{value}</button>; })}</div>{!(segmentMenu === 'Zone' ? filterOptions.areas : segmentMenu === 'Package' ? filterOptions.packages : segmentMenu === 'MBPS' ? mbpsOptions : segmentMenu === 'Used Month' ? filterOptions.usedMonths || [] : filterOptions.usedYears || []).length && <small>No {segmentMenu.toLowerCase()} data available.</small>}</div>}</section></div>
         {segmentLoading && <div className="cm-hint">Loading all customers for this segment…</div>}
-        {form.audience && !segmentLoading && <>
+        {step === 0 && form.audience && !segmentLoading && <>
           <div className="cm-h3">{ids.length} customers selected</div>
-          <input className="cm-in" style={{ marginTop: 0 }} value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} placeholder="Search name, customer ID, phone or WhatsApp…" aria-label="Search customer by name, customer ID, phone or WhatsApp" />
-        {found.length > 0 && <div className="cm-available"><div className="cm-h3">Matching customers</div><div className="cm-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span><span></span></div>{found.map(c => { const selectedCustomer = ids.includes(c.customerId); return <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={c.customerId}><span></span><span className="cm-customer-cell"><CustomerAvatar customer={c} /><b>{c.name}</b></span><span>{c.customerId || '—'}</span><span>{c.package || c.Package || '—'}</span>{showUsedMonths && <span>{c.usedMonths ?? c['Used Months'] ?? '—'}</span>}<span>{c.phone || c.Mobile || '—'}</span><span>{c.area || c.Area || '—'}</span><button type="button" className="cm-bt cm-ic" aria-label={`${selectedCustomer ? 'Remove' : 'Add'} ${c.name}`} onClick={() => { toggle(c.customerId, c); setSearch(''); }}>{selectedCustomer ? <Icon.Check size={15} /> : <Icon.Plus size={15} />}</button></div>; })}</div></div>}
+          <input className="cm-in" style={{ marginTop: 0 }} value={search} onChange={e => { setSearch(e.target.value); setSegmentPage(1); }} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} placeholder="Search name, customer ID, phone or WhatsApp…" aria-label="Search customer by name, customer ID, phone or WhatsApp" />
+        {form.audience !== 'Custom segment' && found.length > 0 && <div className="cm-available"><div className="cm-h3">Matching customers</div><div className="cm-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span><span></span></div>{found.map(c => { const selectedCustomer = ids.includes(c.customerId); return <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={c.customerId}><span></span><span className="cm-customer-cell"><CustomerAvatar customer={c} /><b>{c.name}</b></span><span>{c.customerId || '—'}</span><span>{c.package || c.Package || '—'}</span>{showUsedMonths && <span>{calculatedUsedMonths(c)}</span>}<span>{c.phone || c.Mobile || '—'}</span><span>{c.area || c.Area || '—'}</span><button type="button" className="cm-bt cm-ic" aria-label={`${selectedCustomer ? 'Remove' : 'Add'} ${c.name}`} onClick={() => { toggle(c.customerId, c); setSearch(''); }}>{selectedCustomer ? <Icon.Check size={15} /> : <Icon.Plus size={15} />}</button></div>; })}</div></div>}
           {form.audience === 'Custom segment' && !search && <div className="cm-hint">Showing available customer data. Search to find customers beyond the loaded page.</div>}
           {search && searching && <div className="cm-hint">Searching customers…</div>}
           {search && !searching && !found.length && <div className="cm-hint">No other customers match.</div>}
-          {selected.length ? <div className="cm-selected"><div className="cm-selected-actions"><label><input type="checkbox" checked={allSelected} onChange={() => setCheckedIds(allSelected ? [] : selected.map(customer => customer.customerId))} /> Select all</label><button type="button" className="cm-bt cm-remove" disabled={!checkedIds.length} onClick={removeChecked}>Remove selected</button></div><div className="cm-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span><span></span></div>{selected.map(c => <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={c.customerId}><input type="checkbox" checked={checkedIds.includes(c.customerId)} onChange={() => setCheckedIds(current => current.includes(c.customerId) ? current.filter(id => id !== c.customerId) : [...current, c.customerId])} aria-label={`Select ${c.name}`} /><span className="cm-customer-cell"><CustomerAvatar customer={c} /><b>{c.name}</b></span><span>{c.customerId || '—'}</span><span>{c.package || c.Package || '—'}</span>{showUsedMonths && <span>{c.usedMonths ?? c['Used Months'] ?? '—'}</span>}<span>{c.phone || c.Mobile || '—'}</span><span>{c.area || c.Area || '—'}</span><button type="button" className="cm-bt cm-ic" aria-label={`Remove ${c.name}`} onClick={() => toggle(c.customerId)}>✕</button></div>)}</div></div> : <div className="cm-note">No customers match this group. Add people by name above.</div>}</>}
+          {selected.length && !audienceCustomers.length ? <div className="cm-selected"><div className="cm-selected-actions"><label><input type="checkbox" checked={allSelected} onChange={() => setCheckedIds(allSelected ? [] : selected.map(customer => customer.customerId))} /> Select all</label><button type="button" className="cm-bt cm-remove" disabled={!checkedIds.length} onClick={removeChecked}>Remove selected</button></div><div className="cm-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span><span></span></div>{selected.map(c => <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={c.customerId}><input type="checkbox" checked={checkedIds.includes(c.customerId)} onChange={() => setCheckedIds(current => current.includes(c.customerId) ? current.filter(id => id !== c.customerId) : [...current, c.customerId])} aria-label={`Select ${c.name}`} /><span className="cm-customer-cell"><CustomerAvatar customer={c} /><b>{c.name}</b></span><span>{c.customerId || '—'}</span><span>{c.package || c.Package || '—'}</span>{showUsedMonths && <span>{calculatedUsedMonths(c)}</span>}<span>{c.phone || c.Mobile || '—'}</span><span>{c.area || c.Area || '—'}</span><button type="button" className="cm-bt cm-ic" aria-label={`Remove ${c.name}`} onClick={() => toggle(c.customerId)}>✕</button></div>)}</div></div> : audienceCustomers.length ? null : <div className="cm-note">No customers match this group. Add people by name above.</div>}</>}
       </>}
-      {!selected.length && candidateCustomers.length > 0 && <div className="cm-selected cm-audience-table"><div className="cm-selected-actions"><label><input type="checkbox" checked={allSelected} onChange={() => { const nextIds = candidateCustomers.map(customer => customer.customerId); if (allSelected) { setIds([]); setCheckedIds([]); setPickedCustomers([]); } else { setIds(nextIds); setCheckedIds(nextIds); } }} /> Select all customers</label><span className="cm-note">{recipientIds.length} customer{recipientIds.length === 1 ? '' : 's'} selected</span></div><div className="cm-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span></div>{candidateCustomers.map(c => <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={c.customerId}><input type="checkbox" checked={recipientIds.includes(c.customerId)} onChange={() => toggle(c.customerId, c)} aria-label={`Select ${c.name}`} /><span className="cm-customer-cell"><CustomerAvatar customer={c} /><b>{c.name}</b></span><span>{c.customerId || '—'}</span><span>{c.package || c.Package || '—'}</span>{showUsedMonths && <span>{c.usedMonths ?? c['Used Months'] ?? '—'}</span>}<span>{c.phone || c.Mobile || '—'}</span><span>{c.area || c.Area || '—'}</span></div>)}</div></div>}
+      {step === 0 && form.audience && !segmentLoading && !tableAudienceCustomers.length && searchText && <div className="cm-hint">No customers match your search.</div>}
+      {step === 0 && form.audience && tableAudienceCustomers.length > 0 && <div className="cm-selected cm-audience-table"><div className="cm-selected-actions"><label><input type="checkbox" checked={allSelected} onChange={() => { const nextIds = selectableAudienceCustomers.map(customer => customer.customerId); if (allSelected) { setIds([]); setCheckedIds([]); } else { setIds(nextIds); setCheckedIds(nextIds); } }} /> Select all customers</label><span className="cm-note">{recipientIds.length} customer{recipientIds.length === 1 ? '' : 's'} selected · Showing {maxAudienceCustomers.length} of {audienceCustomers.length}</span></div><div className="cm-table"><div className={`cm-row cm-row-head ${showUsedMonths ? 'cm-duration' : ''}`}><span></span><span>Customer</span><span>Cust ID</span><span>Package</span>{showUsedMonths && <span>Used Months</span>}<span>Mobile</span><span>Area</span></div>{visibleAudienceCustomers.map(c => <div className={`cm-row ${showUsedMonths ? 'cm-duration' : ''}`} key={c.customerId}><input type="checkbox" checked={recipientIds.includes(c.customerId)} onChange={() => toggle(c.customerId, c)} aria-label={`Select ${c.name}`} /><span className="cm-customer-cell"><CustomerAvatar customer={c} /><b>{c.name}</b></span><span>{c.customerId || '—'}</span><span>{c.package || c.Package || '—'}</span>{showUsedMonths && <span>{calculatedUsedMonths(c)}</span>}<span>{c.phone || c.Mobile || '—'}</span><span>{c.area || c.Area || '—'}</span></div>)}</div>{segmentPageCount > 1 && <div className="cm-segment-pagination"><button type="button" className="cm-bt" disabled={segmentPage === 1} onClick={() => setSegmentPage(page => page - 1)}>Previous</button><span>Page {segmentPage} of {segmentPageCount}</span><button type="button" className="cm-bt" disabled={segmentPage === segmentPageCount} onClick={() => setSegmentPage(page => page + 1)}>Next</button></div>}</div>}
       {step === 1 && <div className="cm-split"><div>
-        <div className="cm-chips" style={{ marginBottom: 16 }}>{['WhatsApp', 'SMS'].map(ch => <button type="button" key={ch} aria-pressed={form.channels.includes(ch)} className={`cm-bt cm-chip ${form.channels.includes(ch) ? 'cm-on' : ''}`} onClick={() => toggleChannel(ch)}>{ch}</button>)}</div>
+        <div className="cm-chips" style={{ marginBottom: 16 }}>{['WhatsApp', 'SMS'].map(ch => <button type="button" key={ch} aria-pressed={form.channels.includes(ch)} className={`cm-bt cm-chip cm-channel-${ch.toLowerCase()} ${form.channels.includes(ch) ? 'cm-on' : ''}`} onClick={() => toggleChannel(ch)}>{ch}</button>)}</div>
         <label className="cm-lab">Message<textarea className="cm-in" name="message" value={form.message} onChange={set} placeholder="Hi {{customer_name}}, thank you for being with Brisk Internet…" /></label>
         <div className="cm-reward-picker"><button type="button" className="cm-bt" style={{ marginTop: 8 }} onClick={() => { setRewardSearch(''); setRewardMenu(true); }}>Reward Campaign Url <Icon.ChevronDown size={15} /></button>{rewardMenu && <div className="cm-reward-scrim" role="presentation" onClick={() => setRewardMenu(false)}><div className="cm-reward-modal" role="dialog" aria-modal="true" aria-label="Reward Campaign Url" onClick={event => event.stopPropagation()}><div className="cm-reward-modal-head"><div><b>Reward Campaign Url</b><span>Select a reward campaign to insert its URL.</span></div><button type="button" className="cm-bt cm-x" aria-label="Close Reward Campaign Url" onClick={() => setRewardMenu(false)}><Icon.X size={18} /></button></div><div className="cm-reward-search"><Icon.Search size={16} /><input value={rewardSearch} onChange={event => setRewardSearch(event.target.value)} autoFocus aria-label="Search reward campaigns" placeholder="Search reward campaigns" /></div><div className="cm-reward-results">{visibleRewards.length ? visibleRewards.map(reward => { const url = `${window.location.origin}/reward/?rewardId=${encodeURIComponent(reward.rewardId)}&campaignId=${encodeURIComponent(campaignId)}`; return <button type="button" className="cm-reward-option" key={reward.id || reward.rewardId} onClick={() => { setForm(current => ({ ...current, message: `${current.message}${current.message ? '\n' : ''}${url}` })); setRewardMenu(false); }}><span>{reward.name || 'Reward campaign'}</span><small>{url}</small></button>; }) : <div className="cm-reward-empty">{rewardCampaigns.length ? 'No reward campaigns match your search.' : 'No reward campaign URLs available.'}</div>}</div></div></div>}</div>
         <div className="cm-h3">Image (optional)</div>
@@ -229,15 +311,19 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
         <div className="cm-hint">JPG, PNG or WebP, up to 5 MB.</div>
         {form.channels.includes('SMS') && <div className="cm-note">SMS messages use the server-configured bulk SMS provider and are sent in controlled batches.</div>}</div>{preview}</div>}
       {step === 2 && <div className="cm-split"><div>
-        <div className="cm-kv"><div><span>Campaign</span><b>{form.name}</b></div><div><span>Type</span><b>{form.type}</b></div><div><span>Audience</span><b>{form.audience}</b></div><div><span>Recipients</span><b>{ids.length.toLocaleString()} customers</b></div><div><span>Channels</span><b>{form.channels.join(', ') || '—'}</b></div></div><button type="button" className="cm-bt cm-review-recipients" onClick={() => setRecipientsOpen(true)}><Icon.Users size={16} /> View Recipients</button>
+        <div className="cm-kv"><div><span>Campaign</span><b>{form.name}</b></div><div><span>Type</span><b>{form.type}</b></div><div><span>Audience</span><b>{form.audience}</b></div><div><span>Recipients</span><b>{ids.length.toLocaleString()} customers</b></div><div><span>Channels</span><b>{form.channels.join(', ') || '—'}</b></div></div><div className="cm-review-actions"><button type="button" className="cm-bt cm-review-recipients" onClick={() => { setRecipientPage(1); setRecipientsOpen(true); }}><Icon.Users size={16} /> View Recipients</button>{campaign && additionalRecipients.length > 0 && <button type="button" className="cm-bt cm-review-added" onClick={() => setAddedRecipientsOpen(true)}><Icon.UserPlus size={16} /> View Added Recipients ({additionalRecipients.length})</button>}</div>
         <div className="cm-note">WhatsApp opt-in and approved template rules still apply. Messages go out right away and can't be recalled.</div></div>{preview}</div>}
       {recipientsOpen && <div className="cm-recipient-scrim" role="presentation" onClick={() => setRecipientsOpen(false)}><div className="cm-recipient-modal" role="dialog" aria-modal="true" aria-label="Campaign recipients" onClick={event => event.stopPropagation()}><div className="cm-recipient-head"><div><b>Campaign Recipients</b><span>{selected.length.toLocaleString()} customers selected</span></div><button type="button" className="cm-bt cm-x" aria-label="Close recipients" onClick={() => setRecipientsOpen(false)}><Icon.X size={18} /></button></div><div className="cm-recipient-body">{selected.length ? <RecipientTable customers={selected} showUsedMonths={showUsedMonths} /> : <div className="cm-note">No recipients selected.</div>}</div></div></div>}
+      {recipientsOpen && <div className="cm-recipient-scrim" role="presentation" onClick={() => setRecipientsOpen(false)}><div className="cm-recipient-modal" role="dialog" aria-modal="true" aria-label="Campaign recipients" onClick={event => event.stopPropagation()}><div className="cm-recipient-head"><div><b>Campaign Recipients</b><span>{selected.length.toLocaleString()} customers selected</span></div><button type="button" className="cm-bt cm-x" aria-label="Close recipients" onClick={() => setRecipientsOpen(false)}><Icon.X size={18} /></button></div><div className="cm-recipient-body">{selected.length ? <RecipientTable customers={visibleSelected} showUsedMonths={showUsedMonths} /> : <div className="cm-note">No recipients selected.</div>}{selected.length > recipientPageSize && <div className="cm-segment-pagination"><button type="button" className="cm-bt" disabled={recipientPage === 1} onClick={() => setRecipientPage(page => page - 1)}>Previous</button><span>Page {recipientPage} of {recipientPageCount}</span><button type="button" className="cm-bt" disabled={recipientPage === recipientPageCount} onClick={() => setRecipientPage(page => page + 1)}>Next</button></div>}</div></div></div>}
+      {addedRecipientsOpen && <div className="cm-recipient-scrim" role="presentation" onClick={() => setAddedRecipientsOpen(false)}><div className="cm-recipient-modal" role="dialog" aria-modal="true" aria-label="Added campaign recipients" onClick={event => event.stopPropagation()}><div className="cm-recipient-head"><div><b>Added Campaign Recipients</b><span>{additionalRecipients.length.toLocaleString()} new customers selected</span></div><button type="button" className="cm-bt cm-x" aria-label="Close added recipients" onClick={() => setAddedRecipientsOpen(false)}><Icon.X size={18} /></button></div><div className="cm-recipient-body"><RecipientTable customers={additionalRecipients} showUsedMonths={showUsedMonths} /></div></div></div>}
     </div>
     <div className="cm-mf">
-      <button type="button" className="cm-bt" onClick={() => step ? setStep(step - 1) : close()}>{step ? 'Back' : 'Cancel'}</button><span className="cm-sp" />
-      <button type="submit" className="cm-bt" disabled={!form.name}>Save draft</button>
+      <button type="button" className={`cm-bt ${step ? 'cm-back' : ''}`} onClick={() => step ? setStep(step - 1) : requestClose()}>{step ? 'Back' : 'Cancel'}</button><span className="cm-sp" />
+      <button type="submit" className="cm-bt cm-save-draft" disabled={!form.name}>Save draft</button>
       {step < 2 ? <button type="button" className="cm-bt cm-p" disabled={!ready[step]} onClick={() => setStep(step + 1)}>Continue</button>
-        : <button type="button" className="cm-bt cm-w" disabled={!ready[0] || !ready[1]} onClick={() => start(build('Sending'))}>Send to {ids.length} customers</button>}</div>
+        : <button type="button" className="cm-bt cm-w" disabled={!ready[0] || !ready[1]} onClick={sendCampaign}>{campaign && additionalRecipientIds.length ? `Send to ${additionalRecipientIds.length} added customers` : `Send to ${ids.length} customers`}</button>}</div>
+    {addRecipientsOpen && <div className="cm-add-recipient-scrim" role="presentation"><div className="cm-add-recipient-modal" role="dialog" aria-modal="true" aria-labelledby="add-recipients-title"><div className="cm-add-recipient-head"><div><b id="add-recipients-title">Add Recipients</b><span>Search and select customers to receive this campaign.</span></div><button type="button" className="cm-bt cm-x" aria-label="Close Add Recipients" onClick={() => setAddRecipientsOpen(false)}>✕</button></div><div className="cm-add-recipient-body">{additionalRecipients.length > 0 && <div className="cm-add-recipient-selected"><div className="cm-h3">Added Recipients</div><div className="cm-table cm-add-recipient-table"><div className="cm-row cm-row-head"><span></span><span>Customer</span><span>Cust ID</span><span>Mobile</span><span>Zone</span></div>{additionalRecipients.map(customer => <div className="cm-row" key={customer.customerId}><button type="button" className="cm-bt cm-ic cm-add-recipient-remove" aria-label={`Remove ${customer.name}`} onClick={() => toggleAdditionalRecipient(customer)}>✕</button><span className="cm-customer-cell"><CustomerAvatar customer={customer} /><b>{customer.name || '—'}</b></span><span>{customer.customerId || '—'}</span><span>{customer.phone || customer.Mobile || '—'}</span><span>{customer.area || customer.Area || '—'}</span></div>)}</div></div>}<input className="cm-in" autoFocus value={addRecipientSearch} onChange={event => setAddRecipientSearch(event.target.value)} placeholder="Search name, customer ID, phone or WhatsApp…" aria-label="Search additional customers" />{addRecipientLoading && <div className="cm-hint">Searching customers…</div>}{!addRecipientLoading && addRecipientSearch.trim().length < 2 && <div className="cm-hint">Type at least 2 characters to search all customers.</div>}{!addRecipientLoading && addRecipientSearch.trim().length >= 2 && !addRecipientCustomers.length && <div className="cm-hint">No customers found.</div>}{addRecipientCustomers.length > 0 && <div className="cm-table cm-add-recipient-table"><div className="cm-row cm-row-head"><span></span><span>Customer</span><span>Cust ID</span><span>Mobile</span><span>Zone</span></div>{addRecipientCustomers.filter(customer => !ids.includes(customer.customerId)).map(customer => { const selectedCustomer = additionalRecipientIds.includes(customer.customerId); return <div className="cm-row" key={customer.customerId}><input type="checkbox" checked={selectedCustomer} onChange={() => toggleAdditionalRecipient(customer)} aria-label={`Add ${customer.name}`} /><span className="cm-customer-cell"><CustomerAvatar customer={customer} /><b>{customer.name || '—'}</b></span><span>{customer.customerId || '—'}</span><span>{customer.phone || customer.Mobile || '—'}</span><span>{customer.area || customer.Area || '—'}</span></div>; })}</div>}</div><div className="cm-add-recipient-footer"><span className="cm-note">{additionalRecipients.length} additional customer{additionalRecipients.length === 1 ? '' : 's'} selected</span><button type="button" className="cm-bt cm-add-recipients" onClick={() => setAddRecipientsOpen(false)}>Done</button></div></div></div>}
+    {closeConfirmOpen && <div className="cm-close-confirm-scrim" role="presentation"><div className="cm-close-confirm" role="alertdialog" aria-modal="true" aria-labelledby="campaign-close-title"><div className="cm-close-confirm-icon">!</div><h2 id="campaign-close-title">Close campaign builder?</h2><p>Your current campaign details and selected recipients will be cleared.</p><div className="cm-close-confirm-actions"><button type="button" className="cm-bt" onClick={() => setCloseConfirmOpen(false)}>Continue editing</button><button type="button" className="cm-bt cm-danger" onClick={resetAndClose}>Close and clear</button></div></div></div>}
   </form></Modal>;
 }
 
@@ -247,6 +333,10 @@ function CampaignDetails({ campaign: c, close, edit, send, remove }) {
     <div className="cm-mh"><div><b>{c.name}</b><span className="cm-sub">{c.id} · {c.audience} · {(c.channels || []).join(', ')}</span></div><button className="cm-bt cm-x" aria-label="Close" onClick={close}>✕</button></div>
     <div className="cm-mb"><Pill s={c.status} /><div className="cm-g4 cm-g3">{rows.map(([k, v]) => <div className="cm-c" key={k}><span>{k}</span><b>{num(v)}</b></div>)}</div>
       <div className="cm-h3">Message</div><div className="cm-bubble" style={{ background: '#f6f7f9' }}>{c.imageData && <img src={c.imageData} alt="" />}{plainText(c.message) || '—'}</div></div>
-    <div className="cm-mf"><button className="cm-bt" onClick={remove}>Delete</button><span className="cm-sp" /><button className="cm-bt" onClick={edit}>Edit</button><button className="cm-bt cm-w" onClick={send}>{c.status === 'Completed' ? 'Send again' : 'Send campaign'}</button></div>
+    <div className="cm-mf"><button className="cm-bt cm-danger" onClick={remove}>Delete</button><span className="cm-sp" /><button className="cm-bt cm-edit" onClick={edit}>Edit</button><button className="cm-bt cm-w" onClick={send}>{c.status === 'Completed' ? 'Send again' : 'Send campaign'}</button></div>
   </Modal>;
+}
+
+function CampaignDeleteConfirm({ campaign, cancel, confirm }) {
+  return <div className="cm-delete-confirm-scrim" role="presentation"><div className="cm-delete-confirm" role="alertdialog" aria-modal="true" aria-labelledby="campaign-delete-title"><div className="cm-close-confirm-icon cm-delete-icon">!</div><h2 id="campaign-delete-title">Delete campaign?</h2><p>Are you sure you want to delete “{campaign.name}”? This action cannot be undone.</p><div className="cm-close-confirm-actions"><button type="button" className="cm-bt" onClick={cancel}>Cancel</button><button type="button" className="cm-bt cm-danger" onClick={confirm}>Delete campaign</button></div></div></div>;
 }

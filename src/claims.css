@@ -1,0 +1,40 @@
+.claims-table-email-5 th:nth-child(5),
+.claims-table-email-5 td:nth-child(5),
+.claims-table-email-4 th:nth-child(4),
+.claims-table-email-4 td:nth-child(4){display:none}
+
+.claims-table-email-5 td:nth-child(6),
+.claims-table-email-4 td:nth-child(5){white-space:normal;max-width:120px}
+
+.claims-table-email-5 td:nth-child(6)>div,
+.claims-table-email-4 td:nth-child(5)>div{display:-webkit-box;overflow:hidden;text-overflow:ellipsis;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word;line-height:1.35}
+
+.claims-table .row-actions{display:flex;align-items:center;gap:6px}
+.claims-table .row-actions .row-action{width:32px;height:32px;min-width:32px;padding:0;color:#fff;border:1px solid transparent}
+.claims-table .row-actions .row-action[title="View claim"]{background:#7048b8;border-color:#7048b8}
+.claims-table .row-actions .row-action[title="Edit claim"]{background:#1f5eff;border-color:#1f5eff}
+.claims-table .row-actions .row-action[title="Delete claim"]{background:#dc2626;border-color:#dc2626}
+.claims-table .row-actions .row-action[title="Delete claim"]{font-size:0}
+
+.claims-table select.filter{font-weight:600;color:#fff;border-color:transparent}
+.claims-table select.claim-status-pending{background:#64748b;border-color:#64748b}
+.claims-table select.claim-status-verified{background:#2563eb;border-color:#2563eb}
+.claims-table select.claim-status-assigned{background:#7c3aed;border-color:#7c3aed}
+.claims-table select.claim-status-out-for-delivery{background:#f59e0b;border-color:#f59e0b}
+.claims-table select.claim-status-delivered{background:#16a34a;border-color:#16a34a}
+.claims-table select.claim-status-rejected{background:#dc2626;border-color:#dc2626}
+.claims-table select.filter option{background:#fff;color:#1f2937}
+
+.claim-verification-scrim{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:20px;background:rgba(15,30,61,.48)}
+.claim-verification-modal{width:min(520px,100%);padding:24px;border:1px solid #b8e4d1;border-radius:14px;background:#fff;box-shadow:0 20px 60px rgba(15,30,61,.25)}
+.claim-verification-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.claim-verification-head>div{display:flex;align-items:center;gap:12px}
+.claim-verification-head b,.claim-verification-head span{display:block}.claim-verification-head b{font-size:19px;color:#0f1e3d}.claim-verification-head span{margin-top:3px;color:#5b6579;font-size:13px}
+.claim-verification-icon{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:#16a34a;color:#fff;font-size:22px;font-weight:700}
+.claim-verification-note{margin:18px 0 14px;color:#5b6579;font-size:13px;line-height:1.55}
+.claim-verification-label{display:block;color:#5b6579;font-size:13px;font-weight:600}.claim-verification-label textarea{display:block;width:100%;min-height:110px;margin-top:7px;padding:11px;border:1px solid #dfe5ec;border-radius:8px;outline:0;resize:vertical;font:13px/1.5 'DM Sans',sans-serif;color:#26344a}.claim-verification-label textarea:focus{border-color:#1f5eff;box-shadow:0 0 0 3px rgba(31,94,255,.1)}
+.claim-verification-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.claim-delete-modal{width:min(440px,100%);padding:24px;border:1px solid #f1b8b3;border-radius:14px;background:#fff;box-shadow:0 20px 60px rgba(15,30,61,.25)}.claim-delete-icon{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:#dc2626;color:#fff;font-size:22px;font-weight:700}.claim-delete-button{background:#dc2626;border-color:#dc2626}.claim-delete-button:hover{background:#b91c1c;border-color:#b91c1c}
+.claims-table .row-actions .row-action[title="View claim"]:hover{background:#5f3da2;border-color:#5f3da2}
+.claims-table .row-actions .row-action[title="Edit claim"]:hover{background:#174dcc;border-color:#174dcc}
+.claims-table .row-actions .row-action[title="Delete claim"]:hover{background:#b91c1c;border-color:#b91c1c}
