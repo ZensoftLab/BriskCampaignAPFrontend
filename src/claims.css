@@ -9,6 +9,9 @@
 .claims-table-email-5 td:nth-child(6)>div,
 .claims-table-email-4 td:nth-child(5)>div{display:-webkit-box;overflow:hidden;text-overflow:ellipsis;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word;line-height:1.35}
 
+.claims-table-email-5 td:nth-child(8){white-space:normal;max-width:180px}
+.claims-table-email-5 .claim-address{display:-webkit-box;overflow:hidden;text-overflow:ellipsis;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word;line-height:1.35}
+
 .claims-table .row-actions{display:flex;align-items:center;gap:6px}
 .claims-table .row-actions .row-action{width:32px;height:32px;min-width:32px;padding:0;color:#fff;border:1px solid transparent}
 .claims-table .row-actions .row-action[title="View claim"]{background:#7048b8;border-color:#7048b8}

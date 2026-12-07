@@ -22,9 +22,25 @@ const initials = n => String(n || '?').split(' ').map(w => w[0]).slice(0, 2).joi
 const localDurationFilters = customers => {
   const maxMonths = Math.max(0, ...customers.map(calculatedUsedMonths));
   return {
-    usedMonths: Array.from({ length: Math.min(6, maxMonths) }, (_, i) => `${i + 1} Month`),
-    usedYears: Array.from({ length: Math.min(10, Math.floor(maxMonths / 12)) }, (_, i) => `${i + 1} Year`)
+    usedMonths: Array.from({ length: 11 }, (_, i) => `${i + 1} Month`),
+    usedYears: Array.from({ length: 15 }, (_, i) => `${i + 1} Year`)
   };
+};
+const loadAllCustomersForAudience = async options => {
+  const pageSize = 200;
+  const all = [];
+  let page = 1;
+  let totalPages = 1;
+  let hasMore = true;
+  while (hasMore && page <= 1000) {
+    const result = await loadCustomers({ ...options, page, pageSize });
+    const rows = result.customers || [];
+    all.push(...rows);
+    totalPages = Math.max(totalPages, Number(result.totalPages) || 1);
+    hasMore = page < totalPages || rows.length === pageSize;
+    page += 1;
+  }
+  return all.filter((customer, index, list) => list.findIndex(item => item.customerId === customer.customerId) === index);
 };
 const pillClass = s => ({ Draft: 'cm-status-draft', Scheduled: 'cm-status-scheduled', Sending: 'cm-status-sending', Completed: 'cm-status-completed', Failed: 'cm-status-failed' }[s] || 'cm-status-completed');
 const Pill = ({ s }) => <span className={`cm-pl ${pillClass(s)}`}>{s}</span>;
@@ -220,7 +236,7 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
   const visibleRewards = useMemo(() => { const term = rewardSearch.trim().toLowerCase(); return rewardCampaigns.filter(reward => !term || `${reward.name || ''} ${reward.rewardId || ''}`.toLowerCase().includes(term)); }, [rewardCampaigns, rewardSearch]);
   const set = e => setForm({ ...form, [e.target.name]: e.target.value });
   const clearAudience = () => { setForm(current => ({ ...current, audience: '' })); setIds([]); setSegmentIds([]); setPickedCustomers([]); setCheckedIds([]); setSegmentMenu(null); setSegmentPage(1); };
-  const pickAudience = async a => { setForm({ ...form, audience: a }); setSegmentMenu(null); setIds([]); setSegmentIds([]); setPickedCustomers([]); setCheckedIds([]); setSegmentPage(1); setSegmentLoading(true); try { const pageSize = 200; const isCustom = a === 'Custom segment'; const isZone = a.startsWith('Zone: ') || a.startsWith('Area: '); const first = await loadCustomers({ page: 1, pageSize, ...(isZone ? { area: a.slice(6) } : {}) }); let allCustomers = first.customers || []; const pages = Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, index) => index + 2); for (let index = 0; index < pages.length; index += 10) { const batch = await Promise.all(pages.slice(index, index + 10).map(page => loadCustomers({ page, pageSize, ...(isZone ? { area: a.slice(6) } : {}) }))); allCustomers = allCustomers.concat(batch.flatMap(result => result.customers || [])); } const matching = isCustom || isZone ? allCustomers : audienceFor(allCustomers, a, {}); const matchingIds = matching.map(customer => customer.customerId); setIds(matchingIds); setSegmentIds(matchingIds); setPickedCustomers(matching); setCheckedIds(matchingIds); } catch (error) { const matching = a === 'Custom segment' ? customers : audienceFor(customers, a, {}); const matchingIds = matching.map(customer => customer.customerId); setIds(matchingIds); setSegmentIds(matchingIds); setPickedCustomers(matching); setCheckedIds(matchingIds); } finally { setSegmentLoading(false); } };
+  const pickAudience = async a => { setForm({ ...form, audience: a }); setSegmentMenu(null); setIds([]); setSegmentIds([]); setPickedCustomers([]); setCheckedIds([]); setSegmentPage(1); setSegmentLoading(true); try { const isCustom = a === 'Custom segment'; const isZone = a.startsWith('Zone: ') || a.startsWith('Area: '); const allCustomers = await loadAllCustomersForAudience(isZone ? { area: a.slice(6) } : {}); const matching = isCustom || isZone ? allCustomers : audienceFor(allCustomers, a, {}); const matchingIds = matching.map(customer => customer.customerId); setIds(matchingIds); setSegmentIds(matchingIds); setPickedCustomers(matching); setCheckedIds(matchingIds); } catch (error) { const matching = a === 'Custom segment' ? customers : audienceFor(customers, a, {}); const matchingIds = matching.map(customer => customer.customerId); setIds(matchingIds); setSegmentIds(matchingIds); setPickedCustomers(matching); setCheckedIds(matchingIds); } finally { setSegmentLoading(false); } };
   const recipientIds = checkedIds.length !== ids.length ? checkedIds : ids;
   const candidateCustomers = [...customers, ...remoteCustomers, ...pickedCustomers].filter((customer, index, list) => list.findIndex(item => item.customerId === customer.customerId) === index);
   const audienceCustomers = candidateCustomers.filter(customer => segmentIds.includes(customer.customerId));

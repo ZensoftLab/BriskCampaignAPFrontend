@@ -76,7 +76,7 @@ export function audienceFor(customers, audience, { birthdayMonth = new Date().ge
       return dob && new Date(dob).getMonth() === birthdayMonth;
     }
     if (value.startsWith('Used Month: ')) return usedMonths(customer) === Number(value.match(/\d+/)?.[0] || 0);
-    if (value.startsWith('Used Year: ')) return Math.floor(usedMonths(customer) / 12) === Number(value.match(/\d+/)?.[0] || 0);
+    if (value.startsWith('Used Year: ')) { const year = Number(value.match(/\d+/)?.[0] || 0); const months = usedMonths(customer); return months >= year * 12 && months < (year + 1) * 12; }
     if (value.startsWith('Area: ') || value.startsWith('Zone: ')) return String(area || '').trim().toLowerCase() === value.slice(value.indexOf(':') + 1).trim().toLowerCase();
     if (value.startsWith('Package: ')) return String(customer.package ?? customer.Package ?? '') === value.slice(9);
     if (value.startsWith('MBPS: ')) return numericPackage(customer) === Number(value.match(/\d+/)?.[0] || 0);
