@@ -5,6 +5,7 @@ import './styles.css';
 import './mobile.css';
 import BriskLifestyle from './lifestyle/BriskLifestyle';
 import CustomerModule from './customer/CustomerModule';
+import CustomerPortal from './customer/CustomerPortal';
 import { loadCustomers } from './customer/customerService';
 import CampaignModule from './campaign/CampaignModule';
 import { loadCampaigns } from './campaign/campaignService';
@@ -124,6 +125,7 @@ function App(){
   if(window.location.pathname.startsWith('/reward/')) return <RewardClaim/>;
   if(!session) return <Login onLogin={setSession}/>;
   const role=session.user?.role;
+  if(role === 'Customer') return <CustomerPortal session={session}/>;
   const visibleNav=nav.map(group=>({...group,items:group.items.filter(([name])=>name==='User Management'?role==='Super Admin':role==='Super Admin'||role==='Admin'||(role==='Deliveryman'&&['Delivery'].includes(name))||(role==='Customer'&&['Dashboard','Rewards','Lifestyle Inventory'].includes(name)))})).filter(group=>group.items.length);
   const titles={Dashboard:'Brisk Customer Engagement',Customers:'Customers',Campaigns:'Campaigns',Rewards:'Rewards','Recent claims':'Recent claims',Delivery:'Delivery Operations',Referral:'Referral Program','Lifestyle Inventory':'Lifestyle Inventory',Reports:'Reports',Settings:'Settings','User Management':'User Management'};
   return <div className="app"><RewardDeleteInterceptor notify={notify}/>
