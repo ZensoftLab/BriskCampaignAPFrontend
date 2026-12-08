@@ -145,7 +145,9 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
       ...saved,
       targetCustomerIds: mergedIds,
       recipients: Math.max(Number(previous.recipients) || 0, mergedIds.length),
-      status: successful ? 'Completed' : 'Failed',
+      // A campaign is failed only when every attempted message fails.
+      // Partial failures still mean the campaign completed with some messages sent.
+      status: attempted > 0 && successful === 0 ? 'Failed' : 'Completed',
       whatsappSent: (Number(previous.whatsappSent) || 0) + whatsappSent,
       smsSent: (Number(previous.smsSent) || 0) + smsSent,
       delivered: (Number(previous.delivered) || 0) + successful,
