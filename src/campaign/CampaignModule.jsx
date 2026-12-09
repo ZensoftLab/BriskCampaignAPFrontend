@@ -5,6 +5,7 @@ import { loadCustomers } from '../customer/customerService';
 import { sendWhatsAppMessage } from '../settings/whatsappService';
 import { sendSmsBulk } from '../settings/smsService';
 import { loadRewardClaims, loadRewards } from '../reward/rewardService';
+import { campaignMessages } from './campaignMessages';
 import './CampaignModule.css';
 
 const BASE_CATEGORIES = ['Premium customers', 'Birthday this month', 'Active customers', 'Inactive customers', 'Custom segment'];
@@ -86,7 +87,7 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
   useEffect(() => { if (initialIds?.length) setEditor({ targetCustomerIds: initialIds, audience: 'Custom segment', isPreset: true }); }, [initialIds]);
   const closeEditor = () => { setEditor(null); clearInitial?.(); };
 
-  const saveCampaign = async campaign => { try { const exists = campaigns.some(i => i.id === campaign.id); const saved = exists ? await updateCampaign(campaign) : await createCampaign(campaign); setCampaigns(exists ? campaigns.map(i => i.id === saved.id ? saved : i) : [saved, ...campaigns]); closeEditor(); notify('Draft saved'); } catch (e) { notify(e.message); } };
+  const saveCampaign = async campaign => { try { const exists = campaigns.some(i => i.id === campaign.id); const saved = exists ? await updateCampaign(campaign) : await createCampaign(campaign); setCampaigns(exists ? campaigns.map(i => i.id === saved.id ? saved : i) : [saved, ...campaigns]); closeEditor(); notify(exists ? campaignMessages.changesSaved : campaignMessages.draftSaved); } catch (e) { notify(e.message); } };
   const removeCampaign = async campaign => { try { await deleteCampaign(campaign); setCampaigns(campaigns.filter(i => i.id !== campaign.id)); setDetails(null); setDeleteConfirm(null); notify('Campaign deleted'); } catch (e) { notify(e.message); } };
   const send = async (campaign, sendOnlyIds = null) => {
     const additionalSend = Array.isArray(sendOnlyIds) && sendOnlyIds.length > 0;
@@ -114,8 +115,9 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
     setCampaigns(stored); closeEditor(); setDetails(null); notify(`Sending ${channels.join(' and ')} to ${list.length} customers…`);
     let whatsappSent = 0, smsSent = 0, firstError = '', sessionExpired = false;
     const failedRecipients = [];
-    const failedCustomer = (customer, channel, error) => failedRecipients.push({ customerId: String(customer.customerId || ''), name: customer.name || customer.Name || '—', phone: customer.phone || customer.Mobile || customer.whatsapp || '—', channel, reason: error?.message || 'Message could not be sent.' });
-    for (const customer of list) {
+    const failedCustomer = (customer, channel, error) => failedRecipients.push({ customerId: String(customer.customerId || ''), name: customer.name || customer.Name || '—', phone: customer.phone || customer.Mobile || customer.whatsapp || '—', channel, reason: campaignMessages.failureReason(error) });
+    for (let customerIndex = 0; customerIndex < list.length; customerIndex += 1) {
+      const customer = list[customerIndex];
       const message = plainText(campaign.message).replace(NAME_TOKEN, customer.name);
       if (channels.includes('WhatsApp')) {
         try {
@@ -124,21 +126,24 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
         } catch (error) {
           firstError ||= error.message;
           failedCustomer(customer, 'WhatsApp', error);
-          if (error.isAuthenticationError || error.status === 401 || error.upstreamStatus === 401) { sessionExpired = true; break; }
+          if (error.isAuthenticationError || error.status === 401 || error.upstreamStatus === 401) {
+            sessionExpired = true;
+            list.slice(customerIndex + 1).forEach(remainingCustomer => failedCustomer(remainingCustomer, 'WhatsApp', error));
+            break;
+          }
         }
       }
     }
-    if (sessionExpired) return;
     if (channels.includes('SMS')) {
       const smsResult = await sendSmsBulk({ recipients: list, getMessage: customer => plainText(campaign.message).replace(NAME_TOKEN, customer.name) });
       smsSent = smsResult.sent.length;
       firstError ||= smsResult.failed[0]?.error?.message || '';
       smsResult.failed.forEach(item => failedCustomer(item.customer, 'SMS', item.error));
-      if (smsResult.failed.some(item => item.error?.status === 401)) return;
     }
     const successful = whatsappSent + smsSent;
     const attempted = list.length * channels.length;
     const previous = campaigns.find(item => item.id === campaign.id) || campaign;
+    const previousSuccessful = (Number(previous.whatsappSent) || 0) + (Number(previous.smsSent) || 0);
     const existingIds = (previous.targetCustomerIds || []).map(String);
     const mergedIds = [...new Set(additionalSend ? [...existingIds, ...ids] : ids)];
     const nextCampaign = {
@@ -147,7 +152,7 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
       recipients: Math.max(Number(previous.recipients) || 0, mergedIds.length),
       // A campaign is failed only when every attempted message fails.
       // Partial failures still mean the campaign completed with some messages sent.
-      status: attempted > 0 && successful === 0 ? 'Failed' : 'Completed',
+      status: previousSuccessful + successful === 0 && attempted > 0 ? 'Failed' : 'Completed',
       whatsappSent: (Number(previous.whatsappSent) || 0) + whatsappSent,
       smsSent: (Number(previous.smsSent) || 0) + smsSent,
       delivered: (Number(previous.delivered) || 0) + successful,
@@ -155,7 +160,10 @@ export default function CampaignModule({ customers = [], notify, initialIds, cle
       failedRecipients: [...(Array.isArray(previous.failedRecipients) ? previous.failedRecipients : []), ...failedRecipients].filter((item, index, list) => list.findIndex(other => `${other.customerId}:${other.channel}` === `${item.customerId}:${item.channel}`) === index)
     };
     try { const result = await updateCampaign(nextCampaign); setCampaigns(stored.map(i => i.id === result.id ? result : i)); } catch (e) { return notify(e.message); }
-    notify(`${whatsappSent} WhatsApp and ${smsSent} SMS messages sent${firstError ? `. First error: ${firstError}` : ''}`);
+    const channelCounts = channels.map(channel => channel === 'WhatsApp' ? whatsappSent : smsSent);
+    if (successful === 0) notify(campaignMessages.allFailed(channels));
+    else if (failedRecipients.length) notify(campaignMessages.partialFailure(channels, successful, failedRecipients.length));
+    else notify(campaignMessages.sent(channels, channelCounts.reduce((total, count) => total + count, 0)));
   };
 
   const shown = campaigns.filter(c => tab === 'All' || c.status === tab);
@@ -294,7 +302,14 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
   const showUsedMonths = form.audience.startsWith('Used Month:') || form.audience.startsWith('Used Year:');
   const toggleChannel = ch => setForm({ ...form, channels: form.channels.includes(ch) ? form.channels.filter(i => i !== ch) : [...form.channels, ch] });
   const chooseImage = e => { const f = e.target.files?.[0]; if (!f || f.size > 5 * 1024 * 1024) return; const r = new FileReader(); r.onload = x => setImage({ data: x.target.result, name: f.name }); r.readAsDataURL(f); };
-  const build = status => ({ ...campaign, id: campaign?.id || campaignId, campaignId, name: form.name, type: form.type, audience: form.audience, channels: form.channels, targetCustomerIds: recipientIds, recipients: recipientIds.length, smsSent: campaign?.smsSent || 0, whatsappSent: campaign?.whatsappSent || 0, delivered: campaign?.delivered || 0, failed: campaign?.failed || 0, clicked: campaign?.clicked || 0, formSubmitted: campaign?.formSubmitted || 0, tShirtClaimed: campaign?.tShirtClaimed || 0, status, created: campaign?.created || new Date().toISOString().slice(0, 10), message: form.message, imageData: image?.data || '' });
+  const build = status => {
+    const retainedFailedRecipients = (campaign?.failedRecipients || []).filter(item => recipientIds.some(id => String(id) === String(item.customerId)));
+    const hasSendHistory = campaign && ((Number(campaign.smsSent) || 0) + (Number(campaign.whatsappSent) || 0) + (Number(campaign.failed) || 0) > 0);
+    const attemptedForRemainingRecipients = recipientIds.length * Math.max(form.channels.length, 1);
+    const failedCount = campaign ? retainedFailedRecipients.length : 0;
+    const savedStatus = hasSendHistory ? (failedCount > 0 && failedCount >= attemptedForRemainingRecipients ? 'Failed' : 'Completed') : status;
+    return { ...campaign, id: campaign?.id || campaignId, campaignId, name: form.name, type: form.type, audience: form.audience, channels: form.channels, targetCustomerIds: recipientIds, recipients: recipientIds.length, failedRecipients: retainedFailedRecipients, smsSent: campaign?.smsSent || 0, whatsappSent: campaign?.whatsappSent || 0, delivered: campaign?.delivered || 0, failed: failedCount, clicked: campaign?.clicked || 0, formSubmitted: campaign?.formSubmitted || 0, tShirtClaimed: campaign?.tShirtClaimed || 0, status: savedStatus, created: campaign?.created || new Date().toISOString().slice(0, 10), message: form.message, imageData: image?.data || '' };
+  };
   const ready = [!!(form.name && form.type && form.audience && recipientIds.length), !!(form.channels.length && form.message.trim()), true];
   const firstName = selected[0]?.name?.split(' ')[0] || 'Rahim';
   const preview = <div className="cm-phone"><small>Brisk Internet · Campaign preview</small><div className="cm-bubble">{image && <img src={image.data} alt="Attachment" />}{plainText(form.message).replace(NAME_TOKEN, firstName) || 'Your message appears here as you type.'}</div></div>;
@@ -304,7 +319,7 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
   const toggleAdditionalRecipient = customer => setAdditionalRecipients(current => current.some(item => item.customerId === customer.customerId) ? current.filter(item => item.customerId !== customer.customerId) : [...current, customer]);
   const sendCampaign = () => start(build('Sending'), additionalRecipientIds);
 
-  return <Modal label={campaign ? 'Edit Campaign' : 'New Campaign'}><form style={{ display: 'contents' }} onSubmit={e => { e.preventDefault(); save(build('Draft')); }}>
+  return <Modal label={campaign ? 'Edit Campaign' : 'New Campaign'}><form style={{ display: 'contents' }} onSubmit={e => { e.preventDefault(); save(build(campaign?.status || 'Draft')); }}>
     <div className="cm-mh"><b>{campaign ? 'Edit Campaign' : 'New Campaign'}</b><button type="button" className="cm-bt cm-x" aria-label="Close" onClick={requestClose}>✕</button></div>
     <div className="cm-steps">{STEPS.map((s, i) => <button type="button" key={s} aria-current={step === i ? 'step' : undefined} className={`cm-step ${step === i ? 'cm-on' : i < step ? 'cm-done' : ''}`} onClick={() => i < step && setStep(i)}>{i < step ? '✓ ' : `${i + 1}. `}{s}</button>)}</div>
     <div className="cm-mb">
@@ -342,7 +357,7 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
     </div>
     <div className="cm-mf">
       <button type="button" className={`cm-bt ${step ? 'cm-back' : ''}`} onClick={() => step ? setStep(step - 1) : requestClose()}>{step ? 'Back' : 'Cancel'}</button><span className="cm-sp" />
-      <button type="submit" className="cm-bt cm-save-draft" disabled={!form.name}>Save draft</button>
+      <button type="submit" className="cm-bt cm-save-draft" disabled={!form.name}>{campaign ? 'Save changes' : 'Save draft'}</button>
       {step < 2 ? <button type="button" className="cm-bt cm-p" disabled={!ready[step]} onClick={() => setStep(step + 1)}>Continue</button>
         : <button type="button" className="cm-bt cm-w" disabled={!ready[0] || !ready[1]} onClick={sendCampaign}>{campaign && additionalRecipientIds.length ? `Send to ${additionalRecipientIds.length} added customers` : `Send to ${ids.length} customers`}</button>}</div>
     {addRecipientsOpen && <div className="cm-add-recipient-scrim" role="presentation"><div className="cm-add-recipient-modal" role="dialog" aria-modal="true" aria-labelledby="add-recipients-title"><div className="cm-add-recipient-head"><div><b id="add-recipients-title">Add Recipients</b><span>Search and select customers to receive this campaign.</span></div><button type="button" className="cm-bt cm-x" aria-label="Close Add Recipients" onClick={() => setAddRecipientsOpen(false)}>✕</button></div><div className="cm-add-recipient-body">{additionalRecipients.length > 0 && <div className="cm-add-recipient-selected"><div className="cm-h3">Added Recipients</div><div className="cm-table cm-add-recipient-table"><div className="cm-row cm-row-head"><span></span><span>Customer</span><span>Cust ID</span><span>Mobile</span><span>Zone</span></div>{additionalRecipients.map(customer => <div className="cm-row" key={customer.customerId}><button type="button" className="cm-bt cm-ic cm-add-recipient-remove" aria-label={`Remove ${customer.name}`} onClick={() => toggleAdditionalRecipient(customer)}>✕</button><span className="cm-customer-cell"><CustomerAvatar customer={customer} /><b>{customer.name || '—'}</b></span><span>{customer.customerId || '—'}</span><span>{customer.phone || customer.Mobile || '—'}</span><span>{customer.area || customer.Area || '—'}</span></div>)}</div></div>}<input className="cm-in" autoFocus value={addRecipientSearch} onChange={event => setAddRecipientSearch(event.target.value)} placeholder="Search name, customer ID, phone or WhatsApp…" aria-label="Search additional customers" />{addRecipientLoading && <div className="cm-hint">Searching customers…</div>}{!addRecipientLoading && addRecipientSearch.trim().length < 2 && <div className="cm-hint">Type at least 2 characters to search all customers.</div>}{!addRecipientLoading && addRecipientSearch.trim().length >= 2 && !addRecipientCustomers.length && <div className="cm-hint">No customers found.</div>}{addRecipientCustomers.length > 0 && <div className="cm-table cm-add-recipient-table"><div className="cm-row cm-row-head"><span></span><span>Customer</span><span>Cust ID</span><span>Mobile</span><span>Zone</span></div>{addRecipientCustomers.filter(customer => !ids.includes(customer.customerId)).map(customer => { const selectedCustomer = additionalRecipientIds.includes(customer.customerId); return <div className="cm-row" key={customer.customerId}><input type="checkbox" checked={selectedCustomer} onChange={() => toggleAdditionalRecipient(customer)} aria-label={`Add ${customer.name}`} /><span className="cm-customer-cell"><CustomerAvatar customer={customer} /><b>{customer.name || '—'}</b></span><span>{customer.customerId || '—'}</span><span>{customer.phone || customer.Mobile || '—'}</span><span>{customer.area || customer.Area || '—'}</span></div>; })}</div>}</div><div className="cm-add-recipient-footer"><span className="cm-note">{additionalRecipients.length} additional customer{additionalRecipients.length === 1 ? '' : 's'} selected</span><button type="button" className="cm-bt cm-add-recipients" onClick={() => setAddRecipientsOpen(false)}>Done</button></div></div></div>}
@@ -352,6 +367,7 @@ function CampaignForm({ customers, filterOptions, campaign, preset, close, save,
 
 function CampaignDetails({ campaign: c, customers = [], close, edit, send, remove }) {
   const [failedOpen, setFailedOpen] = useState(false);
+  const [failedPage, setFailedPage] = useState(1);
   const storedFailedCustomers = Array.isArray(c.failedRecipients) ? c.failedRecipients : [];
   const selectedIds = new Set((c.targetCustomerIds || []).map(String));
   const invalidPhoneCustomers = customers.filter(customer => {
@@ -359,14 +375,20 @@ function CampaignDetails({ campaign: c, customers = [], close, edit, send, remov
     const digits = String(customer.phone || customer.Mobile || customer.whatsapp || '').replace(/\D/g, '');
     return digits.length < 10 || digits.length > 15;
   }).slice(0, Number(c.failed) || undefined).map(customer => ({ customerId: customer.customerId, name: customer.name || customer.Name, phone: customer.phone || customer.Mobile || customer.whatsapp, channel: (c.channels || []).join(' / ') || 'Message', reason: 'Invalid phone number format' }));
-  const failedCustomers = storedFailedCustomers.length ? storedFailedCustomers : invalidPhoneCustomers;
+  const allRecipientsFailed = c.status === 'Failed' && selectedIds.size > 0 && Number(c.failed) >= selectedIds.size * Math.max((c.channels || []).length, 1);
+  const storedFailedIds = new Set(storedFailedCustomers.map(item => String(item.customerId)));
+  const inferredStoppedCustomers = allRecipientsFailed ? customers.filter(customer => selectedIds.has(String(customer.customerId)) && !storedFailedIds.has(String(customer.customerId))).map(customer => ({ customerId: customer.customerId, name: customer.name || customer.Name, phone: customer.phone || customer.Mobile || customer.whatsapp || '—', channel: (c.channels || []).join(' / ') || 'Message', reason: 'Message could not be sent because sending stopped before delivery.' })) : [];
+  const failedCustomers = storedFailedCustomers.length ? [...storedFailedCustomers, ...inferredStoppedCustomers] : invalidPhoneCustomers;
+  const failedPageSize = 10;
+  const failedPageCount = Math.max(1, Math.ceil(failedCustomers.length / failedPageSize));
+  const visibleFailedCustomers = failedCustomers.slice((failedPage - 1) * failedPageSize, failedPage * failedPageSize);
   const rows = [['Target customers', c.recipients], ['Messages sent', (Number(c.whatsappSent) || 0) + (Number(c.smsSent) || 0)], ['Messages not sent', c.failed], ['Delivered', c.delivered], ['Link clicks', linkClickCount(c)], ['Forms submitted', formSubmittedCount(c)]];
   return <><Modal wide label={c.name} onDismiss={close}>
     <div className="cm-mh"><div><b>{c.name}</b><span className="cm-sub">{c.id} · {c.audience} · {(c.channels || []).join(', ')}</span></div><button className="cm-bt cm-x" aria-label="Close" onClick={close}>✕</button></div>
-    <div className="cm-mb"><Pill s={c.status} /><div className="cm-g4 cm-g3">{rows.map(([k, v]) => <div className="cm-c" key={k}><span>{k}</span><b>{num(v)}</b></div>)}</div>{Number(c.failed) > 0 && <button type="button" className="cm-bt cm-failed-customers-button" onClick={() => setFailedOpen(true)}>View Failed Customers ({failedCustomers.length || num(c.failed)})</button>}
+    <div className="cm-mb"><Pill s={c.status} /><div className="cm-g4 cm-g3">{rows.map(([k, v]) => <div className={`cm-c ${k === 'Messages not sent' ? 'cm-failed-stat' : ''}`} key={k}><span>{k}</span><b>{num(v)}</b>{k === 'Messages not sent' && Number(c.failed) > 0 && <button type="button" className="cm-bt cm-failed-customers-button" onClick={() => { setFailedPage(1); setFailedOpen(true); }}>View failed</button>}</div>)}</div>
       <div className="cm-h3">Message</div><div className="cm-bubble" style={{ background: '#f6f7f9' }}>{c.imageData && <img src={c.imageData} alt="" />}{plainText(c.message) || '—'}</div></div>
     <div className="cm-mf"><button className="cm-bt cm-danger" onClick={remove}>Delete</button><span className="cm-sp" /><button className="cm-bt cm-edit" onClick={edit}>Edit</button><button className="cm-bt cm-w" onClick={send}>{c.status === 'Completed' ? 'Send again' : 'Send campaign'}</button></div>
-  </Modal>{failedOpen && <div className="cm-failed-scrim" role="presentation" onClick={() => setFailedOpen(false)}><div className="cm-failed-modal" role="dialog" aria-modal="true" aria-label="Failed customers" onClick={event => event.stopPropagation()}><div className="cm-failed-head"><div><b>Failed Customers</b><span>{failedCustomers.length || num(c.failed)} message attempts were not sent.</span></div><button type="button" className="cm-bt cm-x" onClick={() => setFailedOpen(false)} aria-label="Close failed customers">✕</button></div><div className="cm-failed-body">{failedCustomers.length ? <table><thead><tr><th>Customer name</th><th>Phone number</th><th>Channel</th><th>Reason</th></tr></thead><tbody>{failedCustomers.map((customer, index) => <tr key={`${customer.customerId}-${customer.channel}-${index}`}><td>{customer.name || '—'}</td><td>{customer.phone || '—'}</td><td>{customer.channel || '—'}</td><td>{customer.reason || 'Invalid phone number format'}</td></tr>)}</tbody></table> : <div className="cm-note">No invalid phone numbers could be identified from the currently loaded customer data. New campaign sends will save the exact failed customer and failure reason.</div>}</div></div></div>}</>;
+  </Modal>{failedOpen && <div className="cm-failed-scrim" role="presentation" onClick={() => setFailedOpen(false)}><div className="cm-failed-modal" role="dialog" aria-modal="true" aria-label="Failed customers" onClick={event => event.stopPropagation()}><div className="cm-failed-head"><div><b>Failed Customers</b><span>{failedCustomers.length || num(c.failed)} message attempts were not sent.</span></div><button type="button" className="cm-bt cm-x" onClick={() => setFailedOpen(false)} aria-label="Close failed customers">✕</button></div><div className="cm-failed-body">{failedCustomers.length ? (<><div className="cm-failed-table-scroll"><table><thead><tr><th>Customer name</th><th>Phone number</th><th>Channel</th><th>Reason</th></tr></thead><tbody>{visibleFailedCustomers.map((customer, index) => <tr key={customer.customerId + '-' + customer.channel + '-' + index}><td>{customer.name || '—'}</td><td>{customer.phone || '—'}</td><td>{customer.channel || '—'}</td><td>{customer.reason || 'Invalid phone number format'}</td></tr>)}</tbody></table></div>{failedPageCount > 1 && <div className="cm-failed-pagination"><button type="button" className="cm-bt" disabled={failedPage === 1} onClick={() => setFailedPage(page => page - 1)}>Previous</button><span>Page {failedPage} of {failedPageCount}</span><button type="button" className="cm-bt" disabled={failedPage === failedPageCount} onClick={() => setFailedPage(page => page + 1)}>Next</button></div>}</>) : <div className="cm-note">No invalid phone numbers could be identified from the currently loaded customer data. New campaign sends will save the exact failed customer and failure reason.</div>}</div></div></div>}</>;
 }
 
 function CampaignDeleteConfirm({ campaign, cancel, confirm }) {
