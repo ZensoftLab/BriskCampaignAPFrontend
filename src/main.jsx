@@ -11,6 +11,7 @@ import CampaignModule from './campaign/CampaignModule';
 import { loadCampaigns } from './campaign/campaignService';
 import SettingsModule from './settings/settings';
 import Login, { getSessionExpiry, notifyAuthExpired, readSession, SESSION_KEY } from './auth/AuthModule';
+import PasswordChangeModal from './auth/PasswordChangeModal';
 import UserManagement from './user/UserManagement';
 import RewardClaim from './reward/rewardclaim';
 import { AdminDeliveryPortal } from './delivery/delivery';
@@ -107,18 +108,54 @@ const nav = [
 const money = n => `৳${n.toLocaleString('en-US')}`;
 
 function App(){
-  const [session,setSession]=useState(readSession), [page,setPage]=useState(() => readSession()?.user?.role === 'Deliveryman' ? 'Delivery' : 'Dashboard'), [collapsed,setCollapsed]=useState(false), [mobileMenuOpen,setMobileMenuOpen]=useState(false), [query,setQuery]=useState(''), [modal,setModal]=useState(null), [logoutConfirmOpen,setLogoutConfirmOpen]=useState(false), [toast,setToast]=useState(''), [customerRecords,setCustomerRecords]=useState([]), [customerPage,setCustomerPage]=useState(1), [customerRefreshTick,setCustomerRefreshTick]=useState(0), [customerMeta,setCustomerMeta]=useState({ total: 0, pageSize: 100, totalPages: 1 }), [moduleCounts,setModuleCounts]=useState({ customers: 0, campaigns: 0, recentClaims: 0, delivery: 0 });
+  const [session,setSession]=useState(readSession), [page,setPage]=useState(() => readSession()?.user?.role === 'Deliveryman' ? 'Delivery' : 'Dashboard'), [collapsed,setCollapsed]=useState(false), [mobileMenuOpen,setMobileMenuOpen]=useState(false), [query,setQuery]=useState(''), [modal,setModal]=useState(null), [logoutConfirmOpen,setLogoutConfirmOpen]=useState(false), [passwordModalOpen,setPasswordModalOpen]=useState(false), [toast,setToast]=useState(''), [customerRecords,setCustomerRecords]=useState([]), [customerPage,setCustomerPage]=useState(1), [customerRefreshTick,setCustomerRefreshTick]=useState(0), [customerMeta,setCustomerMeta]=useState({ total: 0, pageSize: 100, totalPages: 1 }), [moduleCounts,setModuleCounts]=useState({ customers: 0, campaigns: 0, recentClaims: 0, delivery: 0 });
   useEffect(()=>{
-    const forceLogout=()=>{localStorage.removeItem(SESSION_KEY); setSession(null);};
+    const forceLogout=()=>{localStorage.removeItem(SESSION_KEY); setLogoutConfirmOpen(false); setPasswordModalOpen(false); setSession(null);};
     window.addEventListener('auth-expired', forceLogout);
     const expiresAt=getSessionExpiry(session);
     if(!session || !expiresAt) return ()=>window.removeEventListener('auth-expired', forceLogout);
     const timer=window.setTimeout(notifyAuthExpired, Math.max(0, expiresAt-Date.now()));
     return ()=>{window.clearTimeout(timer); window.removeEventListener('auth-expired', forceLogout);};
   },[session]);
+  useEffect(()=>{
+    if(!session){
+      setLogoutConfirmOpen(false);
+      setPasswordModalOpen(false);
+    }
+  },[session]);
   useEffect(()=>{if(session?.user?.role === 'Deliveryman') setPage('Delivery')},[session]);
   useEffect(()=>{if(!session) return; loadCustomers({ page: customerPage, pageSize: customerMeta.pageSize }).then(result=>{setCustomerRecords(result.customers); setCustomerMeta({ total: result.total, page: result.page, pageSize: result.pageSize, totalPages: result.totalPages }); setModuleCounts(current=>({ ...current, customers: result.total || 0 }));}).catch(error=>{setCustomerRecords([]); notify(error.message || 'Customer data could not be loaded')})},[session, customerPage, customerMeta.pageSize, customerRefreshTick]);
-  useEffect(()=>{if(!session) return; const refreshCounts=()=>Promise.all([loadCampaigns().catch(()=>[]), loadDeliveries().catch(()=>[]), loadRewardClaims({ page: 1, pageSize: 1 }).catch(()=>({ meta: { total: 0 } }))]).then(([campaigns, deliveries, claimsResult])=>setModuleCounts(current=>({ ...current, campaigns: Array.isArray(campaigns) ? campaigns.length : 0, recentClaims: claimsResult?.meta?.total || 0, delivery: Array.isArray(deliveries) ? deliveries.length : 0 }))); refreshCounts(); window.addEventListener('delivery-updated', refreshCounts); window.addEventListener('claims-updated', refreshCounts); return ()=>{ window.removeEventListener('delivery-updated', refreshCounts); window.removeEventListener('claims-updated', refreshCounts); };},[session]);
+  useEffect(()=>{
+    if(!session) return;
+    let active = true;
+    const refreshCounts = () => Promise.all([
+      loadCustomers({ page: 1, pageSize: 1 }).catch(() => ({ total: 0 })),
+      loadCampaigns().catch(() => []),
+      loadDeliveries().catch(() => []),
+      loadRewardClaims({ page: 1, pageSize: 1 }).catch(() => ({ meta: { total: 0 } }))
+    ]).then(([customers, campaigns, deliveries, claimsResult]) => {
+      if(!active) return;
+      setModuleCounts(current => ({
+        ...current,
+        customers: customers?.total || 0,
+        campaigns: Array.isArray(campaigns) ? campaigns.length : 0,
+        recentClaims: claimsResult?.meta?.total || 0,
+        delivery: Array.isArray(deliveries) ? deliveries.length : 0
+      }));
+    });
+    refreshCounts();
+    const interval = window.setInterval(refreshCounts, 15000);
+    const events = ['customer-updated', 'campaign-updated', 'campaigns-updated', 'delivery-updated', 'claims-updated', 'reward-created'];
+    events.forEach(eventName => window.addEventListener(eventName, refreshCounts));
+    const onVisible = () => { if(document.visibilityState === 'visible') refreshCounts(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      events.forEach(eventName => window.removeEventListener(eventName, refreshCounts));
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  },[session]);
   const saveCustomers = next => {setCustomerRecords(next)};
   const go = p => {setPage(p); setQuery(''); setMobileMenuOpen(false)};
   const notify = t => {
@@ -132,23 +169,25 @@ function App(){
   if(!session) return <Login onLogin={setSession}/>;
   const role=session.user?.role;
   if(role === 'Customer') return <CustomerPortal session={session}/>;
-  const visibleNav=nav.map(group=>({...group,items:group.items.filter(([name])=>name==='User Management'?role==='Super Admin':role==='Super Admin'||role==='Admin'||(role==='Deliveryman'&&['Delivery'].includes(name))||(role==='Customer'&&['Dashboard','Rewards','Lifestyle Inventory'].includes(name)))})).filter(group=>group.items.length);
-  const titles={Dashboard:'Brisk Customer Engagement',Customers:'Customers',Campaigns:'Campaigns',Rewards:'Rewards','Recent claims':'Recent claims',Delivery:'Delivery Operations',Referral:'Referral Program','Lifestyle Inventory':'Lifestyle Inventory',Reports:'Reports',Settings:'Settings','User Management':'User Management'};
+  const deliverymanNav=[{label:'DELIVERY PORTAL',items:[['Dashboard',Icon.LayoutDashboard],['Delivery',Icon.Truck],['History & Reports',Icon.BarChart3],['Account Settings',Icon.UserCog]]}];
+  const visibleNav=role === 'Deliveryman' ? deliverymanNav : nav.map(group=>({...group,items:group.items.filter(([name])=>name==='User Management'?role==='Super Admin':role==='Super Admin'||role==='Admin'||(role==='Customer'&&['Dashboard','Rewards','Lifestyle Inventory'].includes(name)))})).filter(group=>group.items.length);
+  const titles={Dashboard:'Brisk Customer Engagement',Customers:'Customers',Campaigns:'Campaigns',Rewards:'Rewards','Recent claims':'Recent claims',Delivery:'Delivery Operations','History & Reports':'History & Reports','Account Settings':'Account Settings',Referral:'Referral Program','Lifestyle Inventory':'Lifestyle Inventory',Reports:'Reports',Settings:'Settings','User Management':'User Management'};
   return <div className="app"><RewardDeleteInterceptor notify={notify}/>
     {mobileMenuOpen && <button className="mobile-sidebar-overlay" aria-label="Close menu" onClick={() => setMobileMenuOpen(false)} />}
     <aside className={`${collapsed?'sidebar collapsed':'sidebar'}${mobileMenuOpen?' mobile-open':''}`}>
-      <div className="brand"><img className="brand-logo" src="/brisk-systems.png" alt="Brisk Systems"/><button onClick={()=>setCollapsed(!collapsed)} className="collapse"><Icon.PanelLeftClose size={17}/></button></div>
+      <div className="brand"><img className="brand-logo" src="/brisk-systems.png" alt="Brisk Systems"/><button onClick={()=>setCollapsed(!collapsed)} className="collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <Icon.PanelLeftOpen size={17}/> : <Icon.PanelLeftClose size={17}/>}</button></div>
       <div className="workspace-label">MAIN MENU</div>
       {visibleNav.map(group=><div className="nav-group" key={group.label}><div className="workspace-label">{group.label}</div>{group.items.map(([name,I])=>{const countKey={Customers:'customers',Campaigns:'campaigns','Recent claims':'recentClaims',Delivery:'delivery'}[name]; return <button className={page===name?'nav-item active':'nav-item'} key={name} onClick={()=>go(name)} title={name}><I size={17}/><span>{name}</span>{countKey && <em>{moduleCounts[countKey].toLocaleString()}</em>}</button>})}</div>)}
       <div className="sidebar-bottom"><div className="help-card"><Icon.LifeBuoy size={18}/><span>Need help?<small>Visit support center</small></span></div></div>
     </aside>
-    <main className="main"><header><div className="header-leading"><button className="mobile-menu-button" aria-label="Open menu" onClick={() => setMobileMenuOpen(true)}><Icon.Menu size={21}/></button><div className="crumb"><span>Workspace</span><Icon.ChevronRight size={14}/><b>{titles[page]}</b></div></div><div className="header-actions"><div className="global-search"><Icon.Search size={16}/><input placeholder="Search anything..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></div><button className="icon-btn"><Icon.HelpCircle size={18}/></button><button className="icon-btn notification"><Icon.Bell size={18}/><i/></button><button className="user user-button" onClick={()=>setLogoutConfirmOpen(true)}><div className="avatar">{session.user?.name?.slice(0,2).toUpperCase()||'U'}</div><div><b>{session.user?.name}</b><small>{role}</small></div><Icon.LogOut size={15}/></button></div></header>
-      <div className="content">{!['Customers', 'Campaigns'].includes(page) && <div className="page-heading"><div><div className="eyebrow">OVERVIEW / {page.toUpperCase()}</div></div>{page==='Rewards'&&<button className="primary" onClick={()=>notify('Reward campaign creation started')}><Icon.Plus size={16}/> Create Campaign</button>}</div>}{renderPage(page,go,query,setQuery,setModal,notify,customerRecords,saveCustomers,session,customerMeta,setCustomerPage,()=>setCustomerRefreshTick(current=>current+1))}</div>
+    <main className="main"><header><div className="header-leading"><button type="button" className="mobile-menu-button" aria-label="Open menu" onClick={() => setMobileMenuOpen(true)}><Icon.Menu size={21}/></button><div className="crumb"><span>Workspace</span><Icon.ChevronRight size={14}/><b>{titles[page]}</b></div></div><div className="header-actions"><div className="global-search"><Icon.Search size={16}/><input placeholder="Search anything..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></div><button type="button" className="icon-btn" aria-label="Change password" onClick={()=>setPasswordModalOpen(true)}><Icon.KeyRound size={18}/></button><button type="button" className="icon-btn"><Icon.HelpCircle size={18}/></button><button type="button" className="icon-btn notification"><Icon.Bell size={18}/><i/></button><button type="button" className="user user-button" onClick={()=>setLogoutConfirmOpen(true)}><div className="avatar">{session.user?.name?.slice(0,2).toUpperCase()||'U'}</div><div><b>{session.user?.name}</b><small>{role}</small></div><Icon.LogOut size={15}/></button></div></header>
+      <div className="content">{!['Customers', 'Campaigns', 'Dashboard', 'Delivery', 'History & Reports', 'Account Settings'].includes(page) && <div className="page-heading"><div><div className="eyebrow">OVERVIEW / {page.toUpperCase()}</div></div>{page==='Rewards'&&<button className="primary" onClick={()=>notify('Reward campaign creation started')}><Icon.Plus size={16}/> Create Campaign</button>}</div>}{renderPage(page,go,query,setQuery,setModal,notify,customerRecords,saveCustomers,session,customerMeta,setCustomerPage,()=>setCustomerRefreshTick(current=>current+1))}</div>
     </main>
-    {toast&&<div className={`toast toast-${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}><span className="toast-icon">{toast.kind === 'error' ? <Icon.AlertTriangle size={18}/> : <Icon.CheckCircle2 size={18}/>}</span><span className="toast-copy"><b>{toast.kind === 'error' ? 'Action failed' : 'Success'}</b><span>{toast.message}</span></span><button className="toast-close" aria-label="Dismiss notification" onClick={()=>setToast(null)}><Icon.X size={15}/></button><i className="toast-progress"/></div>}{modal&&<Modal type={modal.type} customer={modal.customer} records={customerRecords} close={()=>setModal(null)} notify={notify} saveCustomers={saveCustomers}/>} {logoutConfirmOpen&&<div className="modal-backdrop" onClick={()=>setLogoutConfirmOpen(false)}><div className="modal logout-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title" onClick={event=>event.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">SECURE SESSION</span><h2 id="logout-title">Log out?</h2></div><button className="close" aria-label="Close logout confirmation" onClick={()=>setLogoutConfirmOpen(false)}><Icon.X size={18}/></button></div><p className="logout-message">Are you sure you want to log out of your Brisk portal?</p><div className="modal-actions"><button className="filter" onClick={()=>setLogoutConfirmOpen(false)}>Cancel</button><button className="primary logout-confirm" onClick={()=>{localStorage.removeItem(SESSION_KEY);setToast(null);setSession(null)}}><Icon.LogOut size={15}/> Log out</button></div></div></div>}
+    {toast&&<div className={`toast toast-${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}><span className="toast-icon">{toast.kind === 'error' ? <Icon.AlertTriangle size={18}/> : <Icon.CheckCircle2 size={18}/>}</span><span className="toast-copy"><b>{toast.kind === 'error' ? 'Action failed' : 'Success'}</b><span>{toast.message}</span></span><button type="button" className="toast-close" aria-label="Dismiss notification" onClick={()=>setToast(null)}><Icon.X size={15}/></button><i className="toast-progress"/></div>}{modal&&<Modal type={modal.type} customer={modal.customer} records={customerRecords} close={()=>setModal(null)} notify={notify} saveCustomers={saveCustomers}/>} {passwordModalOpen&&<PasswordChangeModal phone={session.user?.phone} notify={notify} onClose={()=>setPasswordModalOpen(false)}/>} {logoutConfirmOpen&&<div className="modal-backdrop" onClick={()=>setLogoutConfirmOpen(false)}><div className="modal logout-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title" onClick={event=>event.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">SECURE SESSION</span><h2 id="logout-title">Log out?</h2></div><button type="button" className="close" aria-label="Close logout confirmation" onClick={()=>setLogoutConfirmOpen(false)}><Icon.X size={18}/></button></div><p className="logout-message">Are you sure you want to log out of your Brisk portal?</p><div className="modal-actions"><button type="button" className="filter" onClick={()=>setLogoutConfirmOpen(false)}>Cancel</button><button type="button" className="primary logout-confirm" onClick={()=>{localStorage.removeItem(SESSION_KEY);setLogoutConfirmOpen(false);setToast(null);setSession(null)}}><Icon.LogOut size={15}/> Log out</button></div></div></div>}
   </div>
 }
 function renderPage(page,go,query,setQuery,setModal,notify,customerRecords,saveCustomers,session,customerMeta,setCustomerPage,onCustomerRefresh){
+ if(session?.user?.role === 'Deliveryman' && ['Dashboard','Delivery','History & Reports','Account Settings'].includes(page)) return <DeliverymanPortal notify={notify} session={session} initialPage={page}/>;
  if(page==='Dashboard') return <Dashboard go={go} notify={notify}/>;
  if(page==='Customers') return <CustomerModule records={customerRecords} saveCustomers={saveCustomers} notify={notify} customerMeta={customerMeta} onCustomerPageChange={setCustomerPage} onRefresh={onCustomerRefresh}/>;
  if(page==='Campaigns') return <CampaignModule customers={customerRecords} notify={notify}/>;
