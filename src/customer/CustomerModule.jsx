@@ -70,6 +70,7 @@ const dateInputValue = value => {
 const customerUpdateFromImportRow = row => {
   const userId = String(importValue(row, 'User_ID', 'User ID', 'Username', 'userId', 'userid') || '').trim();
   const changes = {};
+  if (userId) changes.User_ID = userId;
   const setText = (field, ...keys) => {
     const value = importValue(row, ...keys);
     if (hasImportValue(value)) changes[field] = String(value).trim();
@@ -77,8 +78,8 @@ const customerUpdateFromImportRow = row => {
   const serial = importValue(row, 'Sl', 'SN', 'sequence');
   if (hasImportValue(serial)) changes.SN = importNumber(serial);
   const customerId = importValue(row, 'Cust ID', 'customerId');
-  if (hasImportValue(customerId) || userId) {
-    changes['Cust ID'] = hasImportValue(customerId) ? String(customerId).trim() : userId;
+  if (hasImportValue(customerId)) {
+    changes['Cust ID'] = String(customerId).trim();
     changes.customerId = changes['Cust ID'];
   }
   setText('Name', 'Client Name', 'Name', 'customerName');
