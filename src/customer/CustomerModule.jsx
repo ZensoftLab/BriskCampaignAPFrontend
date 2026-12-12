@@ -78,8 +78,8 @@ const customerUpdateFromImportRow = row => {
   const serial = importValue(row, 'Sl', 'SN', 'sequence');
   if (hasImportValue(serial)) changes.SN = importNumber(serial);
   const customerId = importValue(row, 'Cust ID', 'customerId');
-  if (hasImportValue(customerId)) {
-    changes['Cust ID'] = String(customerId).trim();
+  if (hasImportValue(customerId) || userId) {
+    changes['Cust ID'] = hasImportValue(customerId) ? String(customerId).trim() : userId;
     changes.customerId = changes['Cust ID'];
   }
   setText('Name', 'Client Name', 'Name', 'customerName');
