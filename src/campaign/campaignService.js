@@ -51,7 +51,7 @@ const customerDate = value => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 export const calculatedUsedMonths = customer => {
-  const date = customerDate(customer.created ?? customer.Created ?? customer.connectionStartDate);
+  const date = customerDate(customer.Joining_Date ?? customer.created ?? customer.Created ?? customer.connectionStartDate);
   if (!date) return Number(customer.usedMonths ?? customer['Used Months'] ?? 0) || 0;
   const today = new Date();
   let months = (today.getFullYear() - date.getFullYear()) * 12 + today.getMonth() - date.getMonth();
@@ -64,7 +64,7 @@ export function audienceFor(customers, audience, { birthdayMonth = new Date().ge
   const value = String(audience || '');
   return customers.filter(customer => {
     const status = customer.status ?? customer.Status;
-    const area = customer.area ?? customer.Area;
+    const zone = customer.zone ?? customer.Zone ?? customer.area ?? customer.Area;
     if (value === 'Active customers') return status === 'Active';
     if (value === 'Inactive customers') return status !== 'Active';
     if (value === '100 Mbps+ customers') return numericPackage(customer) >= 100;
@@ -77,11 +77,11 @@ export function audienceFor(customers, audience, { birthdayMonth = new Date().ge
     }
     if (value.startsWith('Used Month: ')) return usedMonths(customer) === Number(value.match(/\d+/)?.[0] || 0);
     if (value.startsWith('Used Year: ')) { const year = Number(value.match(/\d+/)?.[0] || 0); const months = usedMonths(customer); return months >= year * 12 && months < (year + 1) * 12; }
-    if (value.startsWith('Area: ') || value.startsWith('Zone: ')) return String(area || '').trim().toLowerCase() === value.slice(value.indexOf(':') + 1).trim().toLowerCase();
+    if (value.startsWith('Area: ') || value.startsWith('Zone: ')) return String(zone || '').trim().toLowerCase() === value.slice(value.indexOf(':') + 1).trim().toLowerCase();
     if (value.startsWith('Package: ')) return String(customer.package ?? customer.Package ?? '') === value.slice(9);
     if (value.startsWith('MBPS: ')) return numericPackage(customer) === Number(value.match(/\d+/)?.[0] || 0);
     if (value.startsWith('Status: ')) return status === value.slice(8);
-    if (CITIES.includes(value)) return area === value;
+    if (CITIES.includes(value)) return zone === value;
     return value === 'Custom segment' ? false : true;
   });
 }
